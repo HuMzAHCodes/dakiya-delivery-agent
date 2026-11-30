@@ -1,0 +1,11 @@
+# numpy is pinned: the instructor regenerates our instance from the CMS IDs,
+# and the same numpy version guarantees the same grid.
+numpy==2.5.3
+scipy
+pandas
+matplotlib
+streamlit
+python-dotenv
+langchain
+langchain-google-genai
+pytest
