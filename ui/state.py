@@ -59,6 +59,8 @@ def init_session_state(session_state: Any, base_instance: Instance) -> None:
         "ui_llm_auto_send_3d": True,
         "ui_llm_result": None,
         "ui_llm_viewport_active": False,
+        "ui_llm_selected_req_id": "R14",
+        "ui_part_d_run_live": False,
     }
     for key, value in defaults.items():
         if key not in session_state:
@@ -82,6 +84,8 @@ def reset_to_official_defaults(session_state: Any, base_instance: Instance) -> N
     session_state["ui_part_c_run_live"] = False
     session_state["ui_llm_result"] = None
     session_state["ui_llm_viewport_active"] = False
+    session_state["ui_llm_selected_req_id"] = "R14"
+    session_state["ui_part_d_run_live"] = False
 
 
 def load_active_instance(session_state: Any) -> Instance:

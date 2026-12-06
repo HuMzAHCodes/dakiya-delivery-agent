@@ -6,6 +6,7 @@ Run with:
 
 from pathlib import Path
 import sys
+from typing import Any
 
 # Ensure repository root is importable when launched via `streamlit run ui/app.py`.
 _REPO_ROOT = str(Path(__file__).resolve().parent.parent)
@@ -28,7 +29,18 @@ from game import (
     run_tournament,
     tune_evaluation_weights,
 )
-from llm_agent import DispatcherResult, dispatch_command, has_gemini_api_key
+from llm_agent import (
+    DEFAULT_RECORDED_TRACES_PATH,
+    PART_D_REQUESTS,
+    DispatcherResult,
+    PartDBenchmarkBundle,
+    dispatch_command,
+    get_gemini_model_name,
+    get_request_by_id,
+    has_gemini_api_key,
+    replay_single_recorded_request,
+    run_part_d_evaluation,
+)
 from search import (
     DeliverySearchProblem,
     INFORMED_ALGORITHMS,
@@ -249,6 +261,97 @@ def _load_official_part_c_artifacts() -> (
         w_budget=float(top["w_budget"]),
     )
     return tuned_weights, tuning_df, summary_df, matches_df
+
+
+def _trace_to_dataframe(sra_trace: tuple[Any, ...]) -> pd.DataFrame:
+    """Convert an SRA trace tuple into a display DataFrame for Tab 3."""
+    return pd.DataFrame(
+        [
+            {
+                "Step": step.step_index,
+                "Sense": step.sense,
+                "Reason (Thought)": step.reason,
+                "Action": (
+                    f"{step.action_tool}({step.action_args})"
+                    if step.action_tool
+                    else "final_response"
+                ),
+                "Validator": step.validator_status,
+                "Observation": step.observation,
+                "Time (ms)": round(step.elapsed_ms, 2),
+            }
+            for step in sra_trace
+        ]
+    )
+
+
+def _load_official_part_d_artifacts() -> tuple[pd.DataFrame, pd.DataFrame] | None:
+    """Fast-load stamped Part D 20-request CSV artifacts when already generated."""
+    out_dir = Path(_REPO_ROOT) / "outputs"
+    comp_path = out_dir / "part_d_comparison.csv"
+    reqs_path = out_dir / "part_d_20_requests.csv"
+    if not (comp_path.exists() and reqs_path.exists()):
+        return None
+    comp_df = pd.read_csv(comp_path, comment="#")
+    reqs_df = pd.read_csv(reqs_path, comment="#")
+    if comp_df.empty or reqs_df.empty:
+        return None
+    return comp_df, reqs_df
+
+
+@st.cache_data(show_spinner=False)
+def _cached_single_part_d_replay(
+    _instance: Instance,
+    instance_id: str,
+    selected_req_id: str,
+    traces_mtime: float,
+    tolls_enabled: bool,
+    wind_enabled: bool,
+    third_twist_enabled: bool,
+    terrain_items: tuple[tuple[str, int], ...],
+    start: tuple[int, int],
+    delivery_stops: tuple[tuple[int, int], ...],
+) -> tuple[DispatcherResult, DispatcherResult, str]:
+    """Replay a single request's Raw & Validated turns live on ``_instance``."""
+    del (
+        instance_id,
+        traces_mtime,
+        tolls_enabled,
+        wind_enabled,
+        third_twist_enabled,
+        terrain_items,
+        start,
+        delivery_stops,
+    )
+    return replay_single_recorded_request(selected_req_id, _instance)
+
+
+@st.cache_data(show_spinner="Evaluating 20 Part D requests across Direct / Raw LLM / Validated LLM...")
+def _cached_part_d_evaluation(
+    _instance: Instance,
+    instance_id: str,
+    traces_mtime: float,
+    tolls_enabled: bool,
+    wind_enabled: bool,
+    third_twist_enabled: bool,
+    terrain_items: tuple[tuple[str, int], ...],
+    start: tuple[int, int],
+    delivery_stops: tuple[tuple[int, int], ...],
+) -> PartDBenchmarkBundle | None:
+    """Run deterministic offline replay of the 20 Part D benchmark requests."""
+    del (
+        instance_id,
+        traces_mtime,
+        tolls_enabled,
+        wind_enabled,
+        third_twist_enabled,
+        terrain_items,
+        start,
+        delivery_stops,
+    )
+    if not DEFAULT_RECORDED_TRACES_PATH.exists():
+        return None
+    return run_part_d_evaluation(_instance, live_llm=False)
 
 
 @st.cache_data(show_spinner="Running Part C weight tuning & 30-game tournament...")
@@ -800,12 +903,12 @@ def main() -> None:
         api_available = has_gemini_api_key()
         if api_available:
             st.caption(
-                f"Backend: **Live Gemini (`gemini-2.5-flash`)** | Tools: `plan_route`, `simulate`, "
+                f"Backend: **Live Gemini (`{get_gemini_model_name()}`)** | Tools: `plan_route`, `simulate`, "
                 f"`inspect_tolls_and_jammers` | Stamp: `{config.STAMP}`"
             )
         else:
             st.caption(
-                f"Backend: **Deterministic Offline Mock/Parser Mode** (`GEMINI_API_KEY` not found in `.env`) | "
+                f"Backend: **Deterministic Offline Mock/Parser Mode** (`GEMINI_API_KEY` / `GOOGLE_API_KEY` not found) | "
                 f"Tools: `plan_route`, `simulate`, `inspect_tolls_and_jammers` | Stamp: `{config.STAMP}`"
             )
 
@@ -903,23 +1006,11 @@ def main() -> None:
 
             if latest_llm_res.sra_trace:
                 st.markdown("#### Lab-3 Sense-Reason-Act (SRA) Trace")
-                trace_rows = [
-                    {
-                        "Step": step.step_index,
-                        "Sense": step.sense,
-                        "Reason (Thought)": step.reason,
-                        "Action": (
-                            f"{step.action_tool}({step.action_args})"
-                            if step.action_tool
-                            else "final_response"
-                        ),
-                        "Validator": step.validator_status,
-                        "Observation": step.observation,
-                        "Time (ms)": round(step.elapsed_ms, 2),
-                    }
-                    for step in latest_llm_res.sra_trace
-                ]
-                st.dataframe(pd.DataFrame(trace_rows), use_container_width=True, hide_index=True)
+                st.dataframe(
+                    _trace_to_dataframe(latest_llm_res.sra_trace),
+                    use_container_width=True,
+                    hide_index=True,
+                )
 
             if latest_llm_res.last_inspection is not None:
                 with st.expander("Toll & Jammer Inspection JSON", expanded=False):
@@ -928,6 +1019,211 @@ def main() -> None:
             st.info(
                 "Enter a natural-language command or pick a preset above, toggle **Validate Arguments**, "
                 "and click **Dispatch Command** to inspect the Sense-Reason-Act trace and 3D route."
+            )
+
+        st.divider()
+        pd_head, pd_btn = st.columns([4, 1.8])
+        pd_head.subheader("Part D — 20-Request Benchmark & Raw vs Validated Trace Replay")
+        if pd_btn.button("Re-run 20-Request Replay", use_container_width=True):
+            st.session_state["ui_part_d_run_live"] = True
+
+        traces_mtime = (
+            DEFAULT_RECORDED_TRACES_PATH.stat().st_mtime
+            if DEFAULT_RECORDED_TRACES_PATH.exists()
+            else 0.0
+        )
+        run_live_part_d = bool(st.session_state.get("ui_part_d_run_live", False))
+        saved_part_d = None if run_live_part_d else _load_official_part_d_artifacts()
+
+        comp_df: pd.DataFrame | None = None
+        reqs_df: pd.DataFrame | None = None
+        bench_bundle: PartDBenchmarkBundle | None = None
+        bench_source_label = ""
+        bench_model_label = get_gemini_model_name()
+
+        if saved_part_d is not None and active_instance.is_official:
+            comp_df, reqs_df = saved_part_d
+            bench_source_label = f"saved stamped CSVs + live single-trace replay ({bench_model_label})"
+        elif run_live_part_d and DEFAULT_RECORDED_TRACES_PATH.exists():
+            bench_bundle = _cached_part_d_evaluation(
+                active_instance,
+                active_instance.instance_id,
+                traces_mtime,
+                bool(active_instance.toll_gates),
+                active_instance.wind_probability > 0.0,
+                bool(active_instance.jammer_towers),
+                tuple(sorted(active_instance.terrain_cost.items())),
+                active_instance.start,
+                active_instance.delivery_stops,
+            )
+            if bench_bundle is not None:
+                comp_df = bench_bundle.comparison_df
+                reqs_df = bench_bundle.requests_df
+                bench_source_label = bench_bundle.source_mode
+                bench_model_label = bench_bundle.model_name
+        elif saved_part_d is not None:
+            comp_df, reqs_df = saved_part_d
+            bench_source_label = (
+                f"official baseline CSVs (click 'Re-run 20-Request Replay' for live override evaluation)"
+            )
+
+        if comp_df is not None and reqs_df is not None:
+            raw_row = comp_df.iloc[1]
+            val_row = comp_df.iloc[2]
+
+            st.caption(
+                f"Evaluation Source: `{bench_source_label}` (validated live via `validate_tool_call` "
+                f"& Part B/C tools) | Stamp: `{config.STAMP}`"
+            )
+            bm1, bm2, bm3, bm4 = st.columns(4)
+            bm1.metric(
+                "Validated Compliance",
+                f"{float(val_row['compliant_success_rate_pct']):.1f}%",
+                delta=f"{float(val_row['compliant_success_rate_pct']) - float(raw_row['compliant_success_rate_pct']):+.1f}% vs Raw",
+            )
+            bm2.metric(
+                "Raw Execution Crashes",
+                int(raw_row["execution_crash_count"]),
+                delta=f"{int(val_row['execution_crash_count']) - int(raw_row['execution_crash_count'])} with Validator",
+                delta_color="inverse",
+            )
+            bm3.metric(
+                "Unblocked Invalid Args",
+                int(raw_row["unblocked_invented_args_count"]),
+                delta=f"{int(val_row['unblocked_invented_args_count']) - int(raw_row['unblocked_invented_args_count'])} with Validator",
+                delta_color="inverse",
+            )
+            bm4.metric(
+                "Validator Interceptions",
+                int(val_row["validator_blocks_count"]),
+                delta=f"Source: {bench_model_label}",
+            )
+
+            st.dataframe(comp_df, use_container_width=True, hide_index=True)
+
+            display_reqs = reqs_df[
+                [
+                    "id",
+                    "tier",
+                    "prompt",
+                    "expected_tool",
+                    "feasible",
+                    "direct_success",
+                    "raw_success",
+                    "raw_errors",
+                    "val_success",
+                    "val_blocks",
+                    "val_errors",
+                ]
+            ].rename(
+                columns={
+                    "id": "ID",
+                    "tier": "Tier",
+                    "prompt": "Natural-Language Prompt",
+                    "expected_tool": "Expected Tool",
+                    "feasible": "Feasible",
+                    "direct_success": "Direct OK",
+                    "raw_success": "Raw OK",
+                    "raw_errors": "Raw Failure Breakdown",
+                    "val_success": "Validated OK",
+                    "val_blocks": "Validator Blocks",
+                    "val_errors": "Validated Diagnostics",
+                }
+            )
+            st.dataframe(display_reqs, use_container_width=True, hide_index=True)
+
+            st.markdown("#### Inspect Raw vs Validated SRA Trace (#1–#20) & Replay in 3D")
+            req_labels = {
+                req.request_id: (
+                    f"{req.request_id} ({req.tier}) — {req.prompt[:72]}"
+                    + ("..." if len(req.prompt) > 72 else "")
+                )
+                for req in PART_D_REQUESTS
+            }
+            insp_col1, insp_col2 = st.columns([4, 1.5])
+            selected_req_id = insp_col1.selectbox(
+                "Select Benchmark Request",
+                options=[req.request_id for req in PART_D_REQUESTS],
+                key="ui_llm_selected_req_id",
+                format_func=lambda rid: req_labels.get(rid, rid),
+            )
+            if bench_bundle is not None:
+                raw_inspect_res = bench_bundle.raw_results[selected_req_id]
+                val_inspect_res = bench_bundle.validated_results[selected_req_id]
+            else:
+                raw_inspect_res, val_inspect_res, _ = _cached_single_part_d_replay(
+                    active_instance,
+                    active_instance.instance_id,
+                    selected_req_id,
+                    traces_mtime,
+                    bool(active_instance.toll_gates),
+                    active_instance.wind_probability > 0.0,
+                    bool(active_instance.jammer_towers),
+                    tuple(sorted(active_instance.terrain_cost.items())),
+                    active_instance.start,
+                    active_instance.delivery_stops,
+                )
+            selected_spec = get_request_by_id(selected_req_id)
+
+            if insp_col2.button("Replay Trace in 3D", use_container_width=True):
+                target_res = (
+                    val_inspect_res
+                    if (
+                        val_inspect_res.last_search_result is not None
+                        or val_inspect_res.last_simulation_result is not None
+                    )
+                    else raw_inspect_res
+                )
+                if (
+                    target_res.last_search_result is not None
+                    or target_res.last_simulation_result is not None
+                ):
+                    st.session_state["ui_llm_result"] = target_res
+                    st.session_state["ui_llm_viewport_active"] = True
+                    st.session_state["ui_part_c_replay_game"] = None
+                    st.session_state["ui_part_c_replay_seed"] = None
+                    st.session_state["ui_part_c_replay_weights"] = None
+                    st.rerun()
+                else:
+                    st.warning(
+                        f"{selected_req_id} ({selected_spec.failure_mode_target}) was safely blocked "
+                        "before execution, so there is no unsafe path to render in 3D."
+                    )
+
+            raw_col, val_col = st.columns(2)
+            with raw_col:
+                st.markdown("**Raw LLM (Validator BYPASSED)**")
+                st.caption(
+                    f"Calls: `{raw_inspect_res.tool_calls_count}` | "
+                    f"Exec Errors: `{len(raw_inspect_res.execution_errors)}` | "
+                    f"Cost: `{raw_inspect_res.last_search_result.total_cost if raw_inspect_res.last_search_result and raw_inspect_res.last_search_result.success else 'N/A'}`"
+                )
+                if raw_inspect_res.sra_trace:
+                    st.dataframe(
+                        _trace_to_dataframe(raw_inspect_res.sra_trace),
+                        use_container_width=True,
+                        hide_index=True,
+                    )
+                st.caption(f"Final Answer: {raw_inspect_res.final_answer}")
+            with val_col:
+                st.markdown("**Validated LLM (Pre-Execution Gate)**")
+                st.caption(
+                    f"Calls: `{val_inspect_res.tool_calls_count}` | "
+                    f"Validator Blocks: `{val_inspect_res.validation_failures}` | "
+                    f"Exec Errors: `{len(val_inspect_res.execution_errors)}` | "
+                    f"Cost: `{val_inspect_res.last_search_result.total_cost if val_inspect_res.last_search_result and val_inspect_res.last_search_result.success else 'N/A'}`"
+                )
+                if val_inspect_res.sra_trace:
+                    st.dataframe(
+                        _trace_to_dataframe(val_inspect_res.sra_trace),
+                        use_container_width=True,
+                        hide_index=True,
+                    )
+                st.caption(f"Final Answer: {val_inspect_res.final_answer}")
+        else:
+            st.info(
+                "Click **Re-run 20-Request Replay** or run `python experiments/exp_part_d.py` "
+                "to populate the 20-request benchmark comparison."
             )
 
     with tab_metrics:

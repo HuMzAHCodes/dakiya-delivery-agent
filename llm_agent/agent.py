@@ -23,6 +23,9 @@ from world.instance import Instance
 from world.simulator import SimulationResult
 
 
+DEFAULT_GEMINI_MODEL: str = "gemini-3.1-flash-lite"
+
+
 @dataclass(frozen=True)
 class SRAStep:
     """One Sense-Reason-Act-Observe cycle step recorded during dispatch."""
@@ -36,6 +39,9 @@ class SRAStep:
     validator_errors: tuple[str, ...]
     observation: str
     elapsed_ms: float
+
+
+DEFAULT_GEMINI_MODEL: str = "gemini-3.1-flash-lite"
 
 
 @dataclass(frozen=True)
@@ -73,22 +79,45 @@ def build_system_prompt(instance: Instance) -> str:
         f"wind_dir={list(instance.wind_direction)} (p={instance.wind_probability:.2f}), "
         f"slip_probability={instance.slip_probability:.2f}, "
         f"jammer_towers={len(instance.jammer_towers)}.\n"
-        "Supported Part B algorithms: BFS, UCS, DLS, IDS, Greedy, A*, Weighted A*.\n"
+        "Supported Part B algorithms: BFS, UCS, DLS, IDS, Greedy Best-First, A*, Weighted A*.\n"
         f"Supported heuristics: h_manhattan, h_farthest, h_dakiya.\n"
         f"Supported terrains: {', '.join(SUPPORTED_TERRAINS)}.\n"
         "Tools available:\n"
-        "- plan_route: plan a multi-stop route (supports 1-based stop indices, strict_order, avoid_terrains, toll_budget).\n"
-        "- simulate: run stochastic simulation under slips, wind drift, tolls, jammers, and optional Interceptor rival.\n"
+        "- plan_route: plan a multi-stop route (use 1-based indices e.g. stops=[2, 1, 3] or None for all stops; "
+        "do NOT split [row, col] pairs into flat integers; set strict_order=True when order is specified).\n"
+        "- simulate: run stochastic simulation under slips, wind drift, tolls, jammers, and optional Interceptor rival "
+        "(leave route_cells=None so the simulator plans obstacle-free trajectories automatically).\n"
         "- inspect_tolls_and_jammers: inspect toll gates, min required toll vs budget, wind, and jammer zones.\n"
-        "In each turn, state concise reasoning before emitting tool calls. If a tool returns a validation error, "
-        "either correct your arguments or explain clearly why the user's request is infeasible on this city instance."
+        "Call only the tool(s) directly requested by the user. In each turn, state concise reasoning before emitting tool calls. "
+        "If the user names an explicit constraint (specific algorithm, heuristic, terrain avoidance, waypoint, or negative/invalid parameter), "
+        "faithfully pass the user's exact constraint—never silently drop constraints or swap impossible waypoints. "
+        "If the validator blocks a request because a hard constraint (terrain avoidance, negative budget, blocked waypoint, nonexistent stop) "
+        "is infeasible or invalid on this instance, DO NOT retry without that constraint; stop and explain clearly why the request cannot be fulfilled."
     )
 
 
-def has_gemini_api_key() -> bool:
-    """Return True if a non-empty ``GEMINI_API_KEY`` is configured in env or ``.env``."""
+def get_gemini_api_key() -> str:
+    """Return configured Gemini API key from ``GEMINI_API_KEY`` or ``GOOGLE_API_KEY``."""
     load_dotenv(override=False)
-    return bool((os.getenv("GEMINI_API_KEY") or "").strip())
+    for var_name in ("GEMINI_API_KEY", "GOOGLE_API_KEY"):
+        val = (os.getenv(var_name) or "").strip()
+        if val:
+            return val
+    return ""
+
+
+def get_gemini_model_name(override: str | None = None) -> str:
+    """Return active Gemini model identifier, defaulting to ``gemini-3.1-flash-lite``."""
+    load_dotenv(override=False)
+    if override and override.strip():
+        return override.strip()
+    env_model = (os.getenv("GEMINI_MODEL") or "").strip()
+    return env_model or DEFAULT_GEMINI_MODEL
+
+
+def has_gemini_api_key() -> bool:
+    """Return True if a non-empty Gemini API key is configured in env or ``.env``."""
+    return bool(get_gemini_api_key())
 
 
 def _build_sense_summary(instance: Instance, last_obs: str | None) -> str:
@@ -257,7 +286,8 @@ def _run_tool_calling_agent(
         (step.action_tool is not None and step.validator_status in ("PASSED", "BYPASSED"))
         for step in trace
     )
-    success = (not exec_errors) and (has_successful_tool or bool(final_answer))
+    search_ok = artifacts.last_search_result is None or artifacts.last_search_result.success
+    success = (not exec_errors) and search_ok and (has_successful_tool or bool(final_answer))
     if validation_failures > 0 and not has_successful_tool:
         success = False
 
@@ -612,6 +642,7 @@ def dispatch_command(
     max_iterations: int = 6,
     llm_client: Any = None,
     force_offline: bool = False,
+    model_name: str | None = None,
 ) -> DispatcherResult:
     """Dispatch a natural-language delivery command through Gemini or offline fallback.
 
@@ -622,7 +653,9 @@ def dispatch_command(
             prior to execution; when False, pass raw tool args directly into execution.
         max_iterations: Maximum Sense-Reason-Act loop rounds for live/injected LLMs.
         llm_client: Optional LangChain-compatible chat model (for testing without network).
-        force_offline: Force deterministic offline parser even if ``GEMINI_API_KEY`` exists.
+        force_offline: Force deterministic offline parser even if an API key exists.
+        model_name: Optional Gemini model name override (defaults to ``GEMINI_MODEL``
+            env var or ``gemini-3.1-flash-lite``).
 
     Returns:
         ``DispatcherResult`` containing final answer, full Lab-3 SRA trace, and 3D artifacts.
@@ -639,14 +672,22 @@ def dispatch_command(
             max_iterations=max_iterations,
         )
 
-    if not force_offline and has_gemini_api_key():
+    env_force_offline = (os.getenv("OEL_LLM_FORCE_OFFLINE") or "").strip().lower() in (
+        "1",
+        "true",
+        "yes",
+    )
+    api_key = get_gemini_api_key()
+    if not force_offline and not env_force_offline and api_key:
         from langchain_google_genai import ChatGoogleGenerativeAI
 
-        api_key = (os.getenv("GEMINI_API_KEY") or "").strip()
+        resolved_model = get_gemini_model_name(model_name)
         llm = ChatGoogleGenerativeAI(
-            model="gemini-2.5-flash",
+            model=resolved_model,
             temperature=0.0,
             google_api_key=api_key,
+            timeout=45.0,
+            max_retries=2,
         )
         bound = llm.bind_tools(build_langchain_tools())
         return _run_tool_calling_agent(
@@ -654,7 +695,7 @@ def dispatch_command(
             instance=instance,
             use_validator=use_validator,
             llm_with_tools=bound,
-            mode_label="gemini-2.5-flash",
+            mode_label=resolved_model,
             max_iterations=max_iterations,
         )
 

@@ -23,7 +23,7 @@ SUPPORTED_ALGORITHMS: tuple[str, ...] = (
     "UCS",
     "DLS",
     "IDS",
-    "Greedy",
+    "Greedy Best-First",
     "A*",
     "Weighted A*",
 )
@@ -41,10 +41,11 @@ _ALGORITHM_ALIASES: dict[str, str] = {
     "ids": "IDS",
     "iterative-deepening": "IDS",
     "iterative_deepening": "IDS",
-    "greedy": "Greedy",
-    "greedy best-first": "Greedy",
-    "greedy_best_first": "Greedy",
-    "gbfs": "Greedy",
+    "greedy": "Greedy Best-First",
+    "greedy best-first": "Greedy Best-First",
+    "greedy_best_first": "Greedy Best-First",
+    "greedy best-first search": "Greedy Best-First",
+    "gbfs": "Greedy Best-First",
     "a*": "A*",
     "astar": "A*",
     "a_star": "A*",
@@ -98,16 +99,49 @@ class _StrictBaseArgs(BaseModel):
 class PlanRouteArgs(_StrictBaseArgs):
     """Validated arguments for the ``plan_route`` dispatcher tool."""
 
-    algorithm: str = "A*"
-    heuristic: str = "h_dakiya"
-    wa_weight: float = 1.5
-    dls_depth_limit: int = 25
-    stops: list[tuple[int, int] | int] | None = None
-    strict_order: bool = False
-    avoid_terrains: list[str] = Field(default_factory=list)
-    toll_budget: int | None = None
-    tolls_enabled: bool | None = None
-    third_twist_enabled: bool | None = None
+    algorithm: str = Field(
+        default="A*",
+        description="Search algorithm: one of BFS, UCS, DLS, IDS, Greedy Best-First, A*, Weighted A*.",
+    )
+    heuristic: str = Field(
+        default="h_dakiya",
+        description="Heuristic for Greedy Best-First/A*/Weighted A*: h_manhattan, h_farthest, or h_dakiya.",
+    )
+    wa_weight: float = Field(
+        default=1.5,
+        description="Weight >= 1.0 used when algorithm is Weighted A*.",
+    )
+    dls_depth_limit: int = Field(
+        default=25,
+        description="Depth limit >= 1 used when algorithm is DLS.",
+    )
+    stops: list[list[int] | int] | None = Field(
+        default=None,
+        description=(
+            "Stops to deliver: prefer 1-based integers like [1, 2, 3] or [2, 1, 3], "
+            "or omit (None) for all stops. Only use [[row, col], ...] nested pairs for explicit grid coordinates."
+        ),
+    )
+    strict_order: bool = Field(
+        default=False,
+        description="Set True when user requires delivering stops strictly in the listed sequence.",
+    )
+    avoid_terrains: list[str] = Field(
+        default_factory=list,
+        description="Terrains to avoid, chosen strictly from: road, grass, mud, ford.",
+    )
+    toll_budget: int | None = Field(
+        default=None,
+        description="Optional non-negative integer toll gate budget cap.",
+    )
+    tolls_enabled: bool | None = Field(
+        default=None,
+        description="Override whether toll gates are active.",
+    )
+    third_twist_enabled: bool | None = Field(
+        default=None,
+        description="Override whether Signal Jammer Towers are active.",
+    )
 
     @field_validator("algorithm")
     @classmethod
@@ -170,23 +204,50 @@ class PlanRouteArgs(_StrictBaseArgs):
 class SimulateArgs(_StrictBaseArgs):
     """Validated arguments for the ``simulate`` dispatcher tool."""
 
-    algorithm: str = "A*"
-    heuristic: str = "h_dakiya"
-    wa_weight: float = 1.5
-    dls_depth_limit: int = 25
-    stops: list[tuple[int, int] | int] | None = None
-    strict_order: bool = False
-    avoid_terrains: list[str] = Field(default_factory=list)
-    toll_budget: int | None = None
-    slip_probability: float | None = None
-    wind_enabled: bool | None = None
-    tolls_enabled: bool | None = None
-    third_twist_enabled: bool | None = None
-    enable_rival: bool = False
-    use_hybrid_policy: bool = False
-    max_steps: int = 155
-    seed: int = 42
-    route_cells: list[tuple[int, int]] | None = None
+    algorithm: str = Field(
+        default="A*",
+        description="Planner algorithm used inside closed-loop replanning.",
+    )
+    heuristic: str = Field(
+        default="h_dakiya",
+        description="Heuristic: h_manhattan, h_farthest, or h_dakiya.",
+    )
+    wa_weight: float = Field(default=1.5, description="Weighted A* weight >= 1.0.")
+    dls_depth_limit: int = Field(default=25, description="DLS depth limit >= 1.")
+    stops: list[list[int] | int] | None = Field(
+        default=None,
+        description="1-based stop indices like [2, 1, 3], or None for all instance stops.",
+    )
+    strict_order: bool = Field(
+        default=False,
+        description="Set True when stop sequence must follow listed order strictly.",
+    )
+    avoid_terrains: list[str] = Field(
+        default_factory=list,
+        description="Terrains to avoid from: road, grass, mud, ford.",
+    )
+    toll_budget: int | None = Field(default=None, description="Non-negative toll budget cap.")
+    slip_probability: float | None = Field(
+        default=None,
+        description="Optional slip probability in [0.0, 1.0].",
+    )
+    wind_enabled: bool | None = Field(default=None, description="Enable/disable wind drift twist.")
+    tolls_enabled: bool | None = Field(default=None, description="Enable/disable toll gates twist.")
+    third_twist_enabled: bool | None = Field(
+        default=None,
+        description="Enable/disable Signal Jammer Towers twist.",
+    )
+    enable_rival: bool = Field(default=False, description="Enable Interceptor rival agent.")
+    use_hybrid_policy: bool = Field(
+        default=False,
+        description="Set True to use hybrid A* + Alpha-Beta rival-aware safety policy.",
+    )
+    max_steps: int = Field(default=155, description="Simulation step horizon (1..1000).")
+    seed: int = Field(default=42, description="Deterministic simulation RNG seed.")
+    route_cells: list[list[int]] | None = Field(
+        default=None,
+        description="Leave as None unless overriding with an explicit valid 4-neighbor path.",
+    )
 
     @field_validator("algorithm")
     @classmethod
@@ -265,12 +326,21 @@ class SimulateArgs(_StrictBaseArgs):
 class InspectTollsAndJammersArgs(_StrictBaseArgs):
     """Validated arguments for the ``inspect_tolls_and_jammers`` twist tool."""
 
-    stops: list[tuple[int, int] | int] | None = None
-    toll_budget: int | None = None
-    tolls_enabled: bool | None = None
-    wind_enabled: bool | None = None
-    third_twist_enabled: bool | None = None
-    route_cells: list[tuple[int, int]] | None = None
+    stops: list[list[int] | int] | None = Field(
+        default=None,
+        description="Optional 1-based stop indices like [1, 2, 3], or None for all stops.",
+    )
+    toll_budget: int | None = Field(default=None, description="Optional non-negative toll budget.")
+    tolls_enabled: bool | None = Field(default=None, description="Enable/disable tolls inspection.")
+    wind_enabled: bool | None = Field(default=None, description="Enable/disable wind inspection.")
+    third_twist_enabled: bool | None = Field(
+        default=None,
+        description="Enable/disable jammer tower inspection.",
+    )
+    route_cells: list[list[int]] | None = Field(
+        default=None,
+        description="Optional explicit path coordinates; leave None unless inspecting a given path.",
+    )
     include_all_gates: bool = True
     include_jammer_cells: bool = True
 
@@ -432,7 +502,7 @@ def _validate_avoid_terrains_and_budget(
 
 
 def _validate_route_cells(
-    route_cells: list[tuple[int, int]],
+    route_cells: list[Any],
     instance: Instance,
 ) -> list[str]:
     """Validate bounds, traversability, and 4-neighbor contiguity for explicit routes."""
@@ -440,7 +510,14 @@ def _validate_route_cells(
     if len(route_cells) < 1:
         return ["route_cells cannot be empty when supplied."]
     size = instance.grid_size
-    for idx, (r, c) in enumerate(route_cells):
+    prev: tuple[int, int] | None = None
+    for idx, pair in enumerate(route_cells):
+        if not isinstance(pair, (list, tuple)) or len(pair) != 2:
+            errors.append(
+                f"route_cells[{idx}]={pair!r} must be a 2-element [row, col] coordinate pair."
+            )
+            break
+        r, c = int(pair[0]), int(pair[1])
         if not (0 <= r < size and 0 <= c < size):
             errors.append(
                 f"route_cells[{idx}]={(r, c)} is outside the {size}x{size} grid bounds."
@@ -449,14 +526,15 @@ def _validate_route_cells(
         if int(instance.grid[r, c]) == BLOCKED_CELL:
             errors.append(f"route_cells[{idx}]={(r, c)} hits a blocked obstacle cell.")
             break
-        if idx > 0:
-            pr, pc = route_cells[idx - 1]
+        if prev is not None:
+            pr, pc = prev
             if abs(r - pr) + abs(c - pc) > 1:
                 errors.append(
                     f"route_cells[{idx - 1}]={(pr, pc)} -> route_cells[{idx}]={(r, c)} is not adjacent "
                     "(diagonal or teleport move not allowed)."
                 )
                 break
+        prev = (r, c)
     return errors
 
 

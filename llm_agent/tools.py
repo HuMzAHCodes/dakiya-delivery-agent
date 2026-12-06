@@ -526,8 +526,7 @@ def run_simulate(
     agent_policy = (
         make_hybrid_agent_policy(
             constrained,
-            BASELINE_EVAL_WEIGHTS,
-            shared_initial_plan=initial_plan,
+            weights=BASELINE_EVAL_WEIGHTS,
         )
         if (enable_rival and use_hybrid_policy)
         else None

@@ -182,9 +182,10 @@ def test_streamlit_rival_tab_displays_pruning_metrics():
         assert at.session_state["ui_part_c_replay_seed"] is None
 
 
-def test_streamlit_llm_dispatcher_tab_validation_and_3d_wiring():
+def test_streamlit_llm_dispatcher_tab_validation_and_3d_wiring(monkeypatch):
     from streamlit.testing.v1 import AppTest
 
+    monkeypatch.setenv("OEL_LLM_FORCE_OFFLINE", "1")
     app_path = Path(__file__).resolve().parent.parent / "ui" / "app.py"
     at = AppTest.from_file(str(app_path))
     at.run(timeout=30)
@@ -192,6 +193,8 @@ def test_streamlit_llm_dispatcher_tab_validation_and_3d_wiring():
 
     assert any("Natural-Language Dispatcher Command" in ti.label for ti in at.text_input)
     assert any("Validate Arguments" in cb.label for cb in at.checkbox)
+    assert any("Select Benchmark Request" in sb.label for sb in at.selectbox)
+    assert any("Replay Trace in 3D" in b.label for b in at.button)
 
     dispatch_btn = next(b for b in at.button if "Dispatch Command" in b.label)
     dispatch_btn.click().run(timeout=30)
@@ -217,5 +220,15 @@ def test_streamlit_llm_dispatcher_tab_validation_and_3d_wiring():
     bad_res = at.session_state["ui_llm_result"]
     assert bad_res is not None
     assert bad_res.validation_failures >= 1
+
+    # Verify selecting a feasible request (R03) from the 20-request benchmark can replay in 3D.
+    if any(m.label == "Validated Compliance" for m in at.metric):
+        req_box = next(sb for sb in at.selectbox if "Select Benchmark Request" in sb.label)
+        req_box.set_value("R03").run(timeout=30)
+        assert not at.exception
+        replay_btn = next(b for b in at.button if "Replay Trace in 3D" in b.label)
+        replay_btn.click().run(timeout=30)
+        assert not at.exception
+        assert at.session_state["ui_llm_viewport_active"] is True
 
 

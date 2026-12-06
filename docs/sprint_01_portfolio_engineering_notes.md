@@ -527,3 +527,56 @@ Each statement follows:
 - *Architected a dual-mode LangChain (`gemini-2.5-flash` + deterministic offline fallback) delivery dispatcher with `3` custom domain tools (`plan_route`, `simulate`, `inspect_tolls_and_jammers`) and full Lab-3 Sense-Reason-Act trace logging, executing sequential multi-stop routes (`A*`, `108` cost, `50` steps) and stochastic wind rollouts (`62` steps) directly inside a 3D WebGL Streamlit UI.*
 - *Engineered a Pydantic v2 (`extra="forbid"`) + topological instance pre-execution validator (`validate_tool_call`) running multi-stop minimum-toll Dijkstra checks (`minimum_toll_for_all_stops`), eliminating **`100%` (`1 -> 0`)** of downstream tool crashes on malformed prompts (`Dijkstra`, out-of-grid `(99, 99)`, negative/infeasible toll budgets, and graph-disconnecting `avoid_terrains=["mud"]`) across **`10+`** fault categories.*
 - *Implemented an explicit `ToolMessage` validation-feedback loop enabling multi-turn LLM argument self-correction (`FAILED -> PASSED -> N/A` SRA recovery) without mutating Part B's admissible search core, verified across **`72/72`** passing `pytest` unit, mocked-LangChain, and Streamlit `AppTest` checks.*
+
+---
+
+# Part X — Sprint 10: 20-Request Evaluation, Failure Taxonomy & Live Gemini Trace Replay (`part-d/eval-20-requests`)
+
+## 33. Architectural & Engineering Decisions
+
+### 33.1 Live `gemini-3.1-flash-lite` Integration & OpenAPI Schema Fixes (`llm_agent/agent.py`, `llm_agent/validator.py`, `llm_agent/tools.py`)
+* **Multi-Key Resolution & Model Override:** Extended `llm_agent/agent.py` with `get_gemini_api_key()` (checking both `GEMINI_API_KEY` and `GOOGLE_API_KEY`), `get_gemini_model_name()` (`DEFAULT_GEMINI_MODEL = "gemini-3.1-flash-lite"`, honoring `GEMINI_MODEL` overrides), `timeout=45.0` / `max_retries=2`, and `OEL_LLM_FORCE_OFFLINE` so `pytest` and `AppTest` never hit external networks even when `.env` contains a live API key.
+* **OpenAPI `items.items` Schema Fix for Google GenAI:** Initial live tool binding with `gemini-3.1-flash-lite` failed with `400 INVALID_ARGUMENT` (`route_cells.items.items: missing field`) because Pydantic v2 emits JSON Schema `prefixItems` without `items` for `tuple[int, int]`. Replaced tuple annotations on `stops` and `route_cells` in `PlanRouteArgs`, `SimulateArgs`, and `InspectTollsAndJammersArgs` with `list[list[int] | int]` / `list[list[int]]` plus explicit `Field(description=...)` docstrings—making tool binding 100% OpenAPI-compliant while preserving Python tuple/list coercion at runtime.
+* **Two Live-Benchmark Bugs Uncovered & Resolved:**
+  1. **`Greedy` vs `Greedy Best-First` Canonicalization (`llm_agent/validator.py`):** Live evaluation on Request `R10` exposed `ValueError: Unsupported algorithm 'Greedy'` because `validator.py` canonicalized `"Greedy Best-First"` to `"Greedy"`, whereas `search/informed.py::INFORMED_ALGORITHMS` required `"Greedy Best-First"`. Aligned `SUPPORTED_ALGORITHMS` and `_ALGORITHM_ALIASES` cleanly to `"Greedy Best-First"`.
+  2. **`make_hybrid_agent_policy` Signature Mismatch (`llm_agent/tools.py`):** Live evaluation on Request `R15` exposed `TypeError: make_hybrid_agent_policy() got an unexpected keyword argument 'shared_initial_plan'`. Fixed `run_simulate` to call `make_hybrid_agent_policy(constrained, weights=BASELINE_EVAL_WEIGHTS)`.
+
+### 33.2 Curated 20-Request Progressive Suite & Replayable Trace Architecture (`llm_agent/requests.py`, `llm_agent/eval_harness.py`, `experiments/exp_part_d.py`)
+* **4-Tier Progressive Benchmark (`PART_D_REQUESTS`, `R01`–`R20`):** Authored 20 typed `DispatcherRequestSpec` prompts spanning:
+  - **Tier 1 (`R01–R05` — Basic Routing):** Single-stop (`stops=[1]`), `h_manhattan`, strict stop sequences (`[2, 1, 3]` and `[3, 1, 2]`), and deterministic `slip_probability=0.0` simulation.
+  - **Tier 2 (`R06–R10` — Terrain & Algorithm Preferences):** `UCS`, `BFS`, `Weighted A*` (`w=1.8`, `h_farthest`), `avoid_terrains=["ford"]`, and combined `Greedy Best-First` + subset strict ordering.
+  - **Tier 3 (`R11–R15` — Twist Constraints & Request #14):** Twist diagnostic (`inspect_tolls_and_jammers`), tight `toll_budget=4`, `wind_enabled` + `slip=0.25`, **Request `R14`** (*waypoint `(0, 0)` then Stop 1 with `toll_budget=3`*—plausible inside `[0, 32]` grid bounds yet physically a `BLOCKED_CELL` on `de0537b9`), and full 3-twist Interceptor hybrid duel (`R15`).
+  - **Tier 4 (`R16–R20` — Adversarial & Impossible):** Graph-disconnecting `avoid_terrains=["mud"]` (`R16`), nonexistent `Stop 5` at `(42, 42)` (`R17`), `Dijkstra` + `Euclidean` alias recovery (`R18`), `avoid_terrains=["lava"]` + `toll_budget=-5` (`R19`), and depot-terrain conflict `avoid_terrains=["grass"]` + `slip=1.4` + `toll_budget=-1` (`R20`).
+* **Genuine Gemini Recording + Live-Validator Offline Replay (`RecordedTurnLLM`):** Rather than storing static pre-computed scores, `experiments/exp_part_d.py --live-llm` captures verbatim `gemini-3.1-flash-lite` reasoning and raw tool-call turns (`raw_turns` and `validated_turns`) into `llm_agent/recorded_traces.json` (with per-request checkpoint resume and `503`/`429` exponential backoff). Offline runs (`live_llm=False`, `pytest`, UI) replay those real Gemini proposals through `RecordedTurnLLM` against live `validate_tool_call` and live Part B/C tool executors on the active `Instance`.
+
+### 33.3 Tab 3 20-Request Benchmark & Fast Cold-Boot UI (`ui/app.py`, `ui/state.py`)
+* **Fast-Load CSVs + On-Demand Single-Request Replay:** Running all 20 recorded traces eagerly on cold Streamlit boot exceeded `AppTest`'s `30s` script timeout (due to multi-stop `BFS`/`UCS` and `R15` hybrid minimax rollouts). Followed Tab 2's pattern by fast-loading stamped `outputs/part_d_comparison.csv` & `outputs/part_d_20_requests.csv` (`_load_official_part_d_artifacts`) on official defaults, adding an explicit `"Re-run 20-Request Replay"` override button, and wiring `_cached_single_part_d_replay` (`replay_single_recorded_request`) so switching the `R01`–`R20` dropdown replays Raw vs Validated Lab-3 SRA traces live in `< 0.2s` with one-click `"Replay Trace in 3D"` handoff.
+
+---
+
+## 34. Quantified Outcomes & Explicit Scope (Sprint 10)
+
+### 34.1 Live `gemini-3.1-flash-lite` 20-Request Comparison (`outputs/part_d_comparison.csv`, `outputs/part_d_error_taxonomy.csv`)
+| Evaluation Mode | Requests | Strict Compliance | Feasible Subset | Mean Matched Cost | Mean Tool Calls | Wrong Tool | Unblocked Invalid Args | Ignored Constraint | Exec Crashes | Validator Blocks |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **Direct Planner** | 20 | **100.0%** (`20/20`) | 100.0% (`15/15`) | 89.93 | 0.75 | 0 | 0 | 0 | 0 | 0 |
+| **Raw LLM (No Validator)** | 20 | **75.0%** (`15/20`) | 100.0% (`15/15`) | 95.14 | 1.40 | 0 | **5** (`R14, R16, R17, R19, R20`) | 0 | **4** (`R14, R17, R19, R20`) | 0 |
+| **Validated LLM (Pydantic + Gate)** | 20 | **95.0%** (`19/20`, **+20.0 pp**) | 100.0% (`15/15`) | **93.00** | 1.40 | 0 | **0** (`-100%`) | 1 (`R16` fallback retry) | **0** (`-100%`) | **5** |
+
+* **Request #14 Diagnostic (`outputs/part_d_sra_traces.md`):** On `R14`, Raw LLM passed `plan_route(stops=[[0, 0], 1], toll_budget=3, tolls_enabled=True)` and crashed at runtime (`ValueError: stop[0]=(0, 0) lies on a blocked or avoided terrain cell`), spending `2` tool calls. Validated LLM blocked `(0, 0)` pre-execution on Step 1 (`Validator: FAILED`), surfaced valid stops `[(6, 17), (17, 20), (3, 10)]`, and safely terminated in `1` call with `0` crashes.
+* **Generated Stamped Part D Artifacts (`outputs/`):** `part_d_comparison.csv`, `part_d_20_requests.csv`, `part_d_error_taxonomy.csv`, `part_d_sra_traces.md` (complete Lab-3 SRA transcripts for `R03`, `R14`, and `R18`), and `part_d_comparison.png`.
+
+### 34.2 Full-Suite & UI Verification (`pytest -v`)
+* **Complete Test Suite (`pytest -v`):** **`75/75` tests passed in `217.39s`** (`0` failed, `0` skipped), adding `3` Part D evaluation tests in `tests/test_llm_eval.py` and extending `tests/test_ui_payloads.py` (`8/8` passed in `45.37s`, verifying `AppTest` 20-request selector and `R03` 3D trace replay).
+
+### 34.3 Explicitly Unquantified Items (Sprint 10)
+- **Live Gemini API Token Usage & Billing Cost:** Request/response token counts and API billing across the 40 live `gemini-3.1-flash-lite` dispatches were not logged into `recorded_traces.json` and remain **unquantified**.
+- **Interactive Chrome WebGL Visual Inspection of Replayed Traces:** Tab 3's 20-request benchmark table, `R03` replay handoff, and `ui_llm_viewport_active` state transitions are verified via Streamlit `AppTest`, while live interactive Chrome WebGL visual rendering of Sprint 10 trace replays remains **unquantified**.
+
+---
+
+## 35. Sprint 10 ATS-Friendly Resume Bullets
+
+- *Benchmarked `gemini-3.1-flash-lite` across a `20`-prompt, `4`-tier autonomous dispatch suite (`Direct Planner` vs `Raw LLM` vs `Validated LLM`), raising strict safety/constraint compliance by **`+20.0` percentage points (`75.0% -> 95.0%`)** and reducing execution crashes from **`4` to `0` (`-100%`)** via Pydantic v2 + topological pre-execution gating.*
+- *Resolved OpenAPI `prefixItems` schema rejections (`400 INVALID_ARGUMENT` on Google GenAI) and built a replayable `RecordedTurnLLM` evaluation harness (`llm_agent/recorded_traces.json`) with incremental checkpointing and `503`/`429` backoff, enabling deterministic offline re-validation of genuine Gemini tool calls against live Part B/C solvers (`75/75` `pytest` pass).*
+- *Accelerated Tab 3 Streamlit cold boot below `AppTest`'s `30s` cap (`8/8` passing in `45.37s`) by pairing stamped CSV fast-loading with cached single-request SRA trace replay (`replay_single_recorded_request`), one-click 3D viewport handoff, and exported Lab-3 Sense-Reason-Act transcripts (`R03`, `R14`, `R18`).*

@@ -1,12 +1,25 @@
 """LangChain Gemini dispatcher, tools, and Pydantic validator (Part D)."""
 
 from llm_agent.agent import (
+    DEFAULT_GEMINI_MODEL,
     DispatcherResult,
     SRAStep,
     build_system_prompt,
     dispatch_command,
+    get_gemini_api_key,
+    get_gemini_model_name,
     has_gemini_api_key,
 )
+from llm_agent.eval_harness import (
+    DEFAULT_RECORDED_TRACES_PATH,
+    PartDBenchmarkBundle,
+    RecordedTurnLLM,
+    format_sra_transcript_markdown,
+    load_recorded_traces,
+    replay_single_recorded_request,
+    run_part_d_evaluation,
+)
+from llm_agent.requests import PART_D_REQUESTS, DispatcherRequestSpec, get_request_by_id
 from llm_agent.tools import (
     RAW_TOOL_EXECUTORS,
     ToolExecutionArtifacts,
@@ -31,10 +44,16 @@ from llm_agent.validator import (
 )
 
 __all__ = [
+    "DEFAULT_GEMINI_MODEL",
+    "DEFAULT_RECORDED_TRACES_PATH",
+    "DispatcherRequestSpec",
     "DispatcherResult",
     "InspectTollsAndJammersArgs",
+    "PART_D_REQUESTS",
+    "PartDBenchmarkBundle",
     "PlanRouteArgs",
     "RAW_TOOL_EXECUTORS",
+    "RecordedTurnLLM",
     "SRAStep",
     "SUPPORTED_ALGORITHMS",
     "SUPPORTED_HEURISTICS",
@@ -47,10 +66,17 @@ __all__ = [
     "build_langchain_tools",
     "build_system_prompt",
     "dispatch_command",
+    "format_sra_transcript_markdown",
+    "get_gemini_api_key",
+    "get_gemini_model_name",
+    "get_request_by_id",
     "has_gemini_api_key",
+    "load_recorded_traces",
     "normalize_algorithm",
     "normalize_heuristic",
+    "replay_single_recorded_request",
     "run_inspect_tolls_and_jammers",
+    "run_part_d_evaluation",
     "run_plan_route",
     "run_simulate",
     "validate_tool_call",
