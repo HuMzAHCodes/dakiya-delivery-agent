@@ -154,8 +154,17 @@ window.Dakiya3D = window.Dakiya3D || {};
         scrubber.value = String(stepIdx);
         syncPlayIcon();
         const delivered = frame && frame.delivered ? frame.delivered.length : 0;
+        const events = [];
+        if (frame) {
+          if (frame.slipped) events.push("SLIP");
+          if (frame.wind_pushed) events.push("WIND");
+          if (frame.replanned) events.push("REPLAN");
+          if (frame.jammed) events.push("JAM");
+          if (frame.toll_paid > 0) events.push(`TOLL ${frame.toll_paid}`);
+        }
+        const eventSuffix = events.length ? ` \u2022 [${events.join(", ")}]` : "";
         statsEl.textContent =
-          `Step ${stepIdx} / ${maxStep} \u2022 Delivered ${delivered} / ${totalStops} \u2022 Slip ${slip}`;
+          `Step ${stepIdx} / ${maxStep} \u2022 Delivered ${delivered} / ${totalStops} \u2022 Slip ${slip}${eventSuffix}`;
       },
     };
   };

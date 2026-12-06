@@ -171,8 +171,30 @@ window.Dakiya3D = window.Dakiya3D || {};
     const dummy = new THREE.Object3D();
     let waveElapsed = 0;
 
+    // 6. Transient Replan Beacon Ring around Dakiya when dynamic replanning fires
+    const replanGeo = new THREE.RingGeometry(0.45, 0.72, 28);
+    const replanMat = new THREE.MeshBasicMaterial({
+      color: 0xf59e0b,
+      transparent: true,
+      opacity: 0.85,
+      side: THREE.DoubleSide,
+    });
+    const replanRing = new THREE.Mesh(replanGeo, replanMat);
+    replanRing.rotation.x = -Math.PI * 0.5;
+    replanRing.visible = false;
+    scene.add(replanRing);
+
     return {
       update: function (dt, time, entities) {
+        const frame = entities ? entities.currentFrame : null;
+        if (frame && frame.replanned && entities.courier) {
+          replanRing.visible = true;
+          replanRing.position.set(entities.courier.position.x, 0.26, entities.courier.position.z);
+          const pulse = 1 + 0.28 * Math.sin(time * 16);
+          replanRing.scale.set(pulse, pulse, 1);
+        } else {
+          replanRing.visible = false;
+        }
         if (wavePulse) {
           waveElapsed += dt;
           const idx = Math.floor(waveElapsed * 180);

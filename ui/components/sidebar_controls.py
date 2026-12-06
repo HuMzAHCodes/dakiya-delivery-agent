@@ -59,6 +59,22 @@ def render_sidebar_controls(base_instance: Instance) -> None:
         st.checkbox("Animate search frontier wave", key="ui_show_search_wave")
         st.checkbox("Show rival lookahead ghost", key="ui_show_rival_lookahead")
 
+        st.subheader("Stochastic Simulator")
+        st.checkbox(
+            "Run live stochastic rollout",
+            key="ui_live_simulation",
+            help="Simulate real slips, wind drift, jammer zones, and dynamic A* replanning.",
+        )
+        if st.session_state.get("ui_live_simulation", True):
+            st.number_input(
+                "Simulation seed",
+                min_value=0,
+                max_value=9999,
+                step=1,
+                key="ui_sim_seed",
+                help="Deterministic RNG seed for reproducible stochastic slip/wind rollouts.",
+            )
+
         st.divider()
         st.subheader("Live Viva Overrides")
         st.slider(

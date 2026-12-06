@@ -17,7 +17,7 @@ from search import (
     solve_informed,
     solve_uninformed,
 )
-from world import Instance, generate_twists
+from world import Instance, SimulationResult, StochasticSimulator, generate_twists
 
 SCHEMA_VERSION: str = "1.0"
 UI_TREE_SEARCH_MAX_EXPANSIONS: int = 20_000
@@ -133,6 +133,16 @@ def run_live_planner(
     return None
 
 
+def run_live_simulation(
+    instance: Instance,
+    seed: int = 42,
+    initial_plan: SearchResult | None = None,
+) -> SimulationResult:
+    """Execute closed-loop stochastic rollout using ``StochasticSimulator``."""
+    simulator = StochasticSimulator(instance)
+    return simulator.run(rng=int(seed), initial_plan=initial_plan)
+
+
 def build_scene_payload(
     instance: Instance,
     algorithm: str = "A*",
@@ -146,6 +156,7 @@ def build_scene_payload(
     timeline: list[dict[str, Any]] | None = None,
     rival_lookahead: list[tuple[int, int]] | None = None,
     search_result: SearchResult | None = None,
+    simulation_result: SimulationResult | None = None,
     dls_depth_limit: int = 25,
     heuristic: str = "h_dakiya",
     wa_weight: float = 1.5,
@@ -198,8 +209,19 @@ def build_scene_payload(
         expanded_cells = preview_expanded
         path_cells = preview_path
 
-    sim_timeline = timeline if timeline is not None else _build_preview_timeline(path_cells, instance)
-    lookahead_cells = [[r, c] for r, c in rival_lookahead] if rival_lookahead else []
+    if timeline is not None:
+        sim_timeline = timeline
+    elif simulation_result is not None:
+        sim_timeline = simulation_result.to_timeline()
+    else:
+        sim_timeline = _build_preview_timeline(path_cells, instance)
+
+    effective_lookahead = (
+        rival_lookahead
+        if rival_lookahead is not None
+        else (simulation_result.rival_lookahead if simulation_result is not None else ())
+    )
+    lookahead_cells = [[r, c] for r, c in effective_lookahead] if effective_lookahead else []
 
     toll_gates_list = [
         {"row": r, "col": c, "toll": int(fee)}
@@ -277,6 +299,7 @@ def build_scene_payload(
             "planned_path": path_cells,
         },
         "simulation": {
+            "mode": "live_stochastic" if simulation_result is not None else "preview",
             "show_rival_lookahead": show_rival_lookahead,
             "rival_lookahead": lookahead_cells,
             "timeline": sim_timeline,

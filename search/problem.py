@@ -84,8 +84,13 @@ class DeliverySearchProblem:
     - Step cost equals ``terrain_cost(nr, nc) + toll_fee + jammer_cost``.
     """
 
-    def __init__(self, instance: Instance) -> None:
+    def __init__(
+        self,
+        instance: Instance,
+        initial_state: DeliveryState | None = None,
+    ) -> None:
         self.instance = instance
+        self._custom_initial_state: DeliveryState | None = initial_state
         self.grid_size: int = instance.grid_size
         self.grid: np.ndarray = instance.grid
         self.cost_map: np.ndarray = build_cost_map_vectorized(instance)
@@ -120,7 +125,9 @@ class DeliverySearchProblem:
 
     @property
     def initial_state(self) -> DeliveryState:
-        """Return the root search state at the depot cell."""
+        """Return the root search state (custom override or depot start cell)."""
+        if self._custom_initial_state is not None:
+            return self._custom_initial_state
         sr, sc = self.instance.start
         start_mask = int(self._stop_mask_grid[sr, sc])
         return DeliveryState(

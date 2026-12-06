@@ -16,6 +16,13 @@ from world.instance import (
     InvalidOverrideError,
     load_instance,
 )
+from world.simulator import (
+    PlannerFn,
+    RivalPolicyFn,
+    SimulationFrame,
+    SimulationResult,
+    StochasticSimulator,
+)
 from world.twists import (
     TwistConfig,
     effective_slip_probability,
@@ -33,6 +40,11 @@ __all__ = [
     "Instance",
     "InstanceMismatchError",
     "InvalidOverrideError",
+    "PlannerFn",
+    "RivalPolicyFn",
+    "SimulationFrame",
+    "SimulationResult",
+    "StochasticSimulator",
     "TwistConfig",
     "benchmark_cost_map",
     "benchmark_scaling",

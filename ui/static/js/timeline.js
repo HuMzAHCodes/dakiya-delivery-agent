@@ -47,6 +47,7 @@ window.Dakiya3D = window.Dakiya3D || {};
 
       const f0 = frames[idx0];
       const f1 = frames[idx1];
+      entities.currentFrame = f0;
 
       const a0 = ns.gridToWorld(f0.agent[0], f0.agent[1], N, 0.08);
       const a1 = ns.gridToWorld(f1.agent[0], f1.agent[1], N, 0.08);
@@ -57,7 +58,9 @@ window.Dakiya3D = window.Dakiya3D || {};
       if (dx * dx + dz * dz > 1e-4) {
         entities.courier.rotation.y = Math.atan2(dx, dz);
       }
-      entities.courier.rotation.z = f0.slipped ? Math.sin(elapsed * 22) * 0.22 : 0;
+      entities.courier.rotation.z = f0.slipped
+        ? Math.sin(elapsed * 22) * 0.24
+        : (f0.wind_pushed ? 0.14 : 0);
 
       const r0 = ns.gridToWorld(f0.rival[0], f0.rival[1], N, 0.08);
       const r1 = ns.gridToWorld(f1.rival[0], f1.rival[1], N, 0.08);

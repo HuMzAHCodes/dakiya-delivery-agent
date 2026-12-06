@@ -29,10 +29,16 @@ from search import (
 from ui.components.scene_bridge import render_3d_scene
 from ui.components.sidebar_controls import render_sidebar_controls
 from ui.components.stamp_banner import render_stamp_banner
-from ui.payloads import UI_TREE_SEARCH_MAX_EXPANSIONS, build_scene_payload, run_live_planner
+from ui.payloads import (
+    UI_TREE_SEARCH_MAX_EXPANSIONS,
+    build_scene_payload,
+    run_live_planner,
+    run_live_simulation,
+)
 from ui.state import init_session_state, load_active_instance
 from world import (
     Instance,
+    SimulationResult,
     benchmark_cost_map,
     benchmark_scaling,
     build_cost_map_vectorized,
@@ -130,6 +136,40 @@ def _cached_part_b_search(
     )
 
 
+@st.cache_data(show_spinner=False)
+def _cached_stochastic_simulation(
+    _instance: Instance,
+    _initial_plan: SearchResult | None,
+    instance_id: str,
+    slip_probability: float,
+    tolls_enabled: bool,
+    wind_enabled: bool,
+    wind_direction: tuple[int, int],
+    third_twist_enabled: bool,
+    sim_seed: int,
+    terrain_items: tuple[tuple[str, int], ...],
+    start: tuple[int, int],
+    delivery_stops: tuple[tuple[int, int], ...],
+) -> SimulationResult:
+    """Run and cache a closed-loop stochastic delivery simulation."""
+    del (
+        instance_id,
+        slip_probability,
+        tolls_enabled,
+        wind_enabled,
+        wind_direction,
+        third_twist_enabled,
+        terrain_items,
+        start,
+        delivery_stops,
+    )
+    return run_live_simulation(
+        instance=_instance,
+        seed=int(sim_seed),
+        initial_plan=_initial_plan,
+    )
+
+
 @st.cache_data(show_spinner="Comparing Part B algorithms on active city...")
 def _cached_part_b_comparison(
     _instance: Instance,
@@ -214,6 +254,30 @@ def main() -> None:
         active_instance.delivery_stops,
     )
 
+    live_sim_enabled = bool(st.session_state.get("ui_live_simulation", True))
+    sim_seed = int(st.session_state.get("ui_sim_seed", 42))
+    sim_initial_plan = (
+        search_result
+        if (search_result is not None and active_algo == "A*" and active_heuristic == "h_dakiya")
+        else None
+    )
+    sim_result: SimulationResult | None = None
+    if live_sim_enabled:
+        sim_result = _cached_stochastic_simulation(
+            active_instance,
+            sim_initial_plan,
+            active_instance.instance_id,
+            float(active_instance.slip_probability),
+            bool(st.session_state["ui_tolls_enabled"]),
+            bool(st.session_state["ui_wind_enabled"]),
+            active_instance.wind_direction,
+            bool(st.session_state["ui_third_twist_enabled"]),
+            sim_seed,
+            tuple(sorted(active_instance.terrain_cost.items())),
+            active_instance.start,
+            active_instance.delivery_stops,
+        )
+
     payload = build_scene_payload(
         instance=active_instance,
         algorithm=active_algo,
@@ -223,6 +287,7 @@ def main() -> None:
         show_search_wave=st.session_state["ui_show_search_wave"],
         show_rival_lookahead=st.session_state["ui_show_rival_lookahead"],
         search_result=search_result,
+        simulation_result=sim_result,
         dls_depth_limit=dls_limit,
         heuristic=active_heuristic,
         wa_weight=wa_weight,
@@ -272,6 +337,38 @@ def main() -> None:
                 if active_instance.toll_gates
                 else "Off",
             )
+
+        if sim_result is not None:
+            st.subheader(f"Live Stochastic Rollout (Seed {sim_seed} | Closed-Loop A* Replanning)")
+            if sim_result.success:
+                st.caption(
+                    f"Completed all {len(sim_result.delivered_stops)} stops under "
+                    f"slip={active_instance.slip_probability:.2f}, "
+                    f"wind={'on' if active_instance.wind_probability > 0 else 'off'}, "
+                    f"jammer_steps={sim_result.jammer_steps}, "
+                    f"tolls_paid={sim_result.tolls_paid}/{active_instance.toll_budget}."
+                )
+            else:
+                st.warning(
+                    f"Stochastic rollout stopped early: `{sim_result.failure_reason}` "
+                    f"(delivered {len(sim_result.delivered_stops)} / {len(active_instance.delivery_stops)} stops)."
+                )
+            r1, r2, r3, r4, r5, r6 = st.columns(6)
+            r1.metric("Executed Cost", f"{int(sim_result.total_cost)}" if sim_result.total_cost < float("inf") else "—")
+            r2.metric(
+                "Extra Slip/Wind Cost",
+                f"+{int(sim_result.extra_slip_cost)}"
+                if sim_result.extra_slip_cost not in (float("inf"), float("-inf")) and sim_result.extra_slip_cost >= 0
+                else (
+                    f"{int(sim_result.extra_slip_cost)}"
+                    if sim_result.extra_slip_cost not in (float("inf"), float("-inf"))
+                    else "—"
+                ),
+            )
+            r3.metric("Steps Taken", f"{sim_result.steps_taken}")
+            r4.metric("Slips", f"{sim_result.slip_count}")
+            r5.metric("Wind Pushes", f"{sim_result.wind_push_count}")
+            r6.metric("Replans Triggered", f"{sim_result.replan_count}")
 
         comp_df = _cached_part_b_comparison(
             active_instance,

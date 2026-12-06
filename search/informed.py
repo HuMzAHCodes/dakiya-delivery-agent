@@ -34,6 +34,8 @@ def _weighted_best_first(
     algorithm_label: str,
     max_expansions: int | None = None,
     memory_limit_kb: float | None = None,
+    initial_state: DeliveryState | None = None,
+    track_memory: bool = True,
 ) -> SearchResult:
     """Shared weighted best-first solver for A* (``weight=1``) and Weighted A*."""
     if weight < 0.0:
@@ -41,8 +43,12 @@ def _weighted_best_first(
 
     h_fn = _resolve_heuristic(heuristic)
     trace = CellTrace()
-    with MemoryGuard(max_expansions=max_expansions, memory_limit_kb=memory_limit_kb) as guard:
-        start = problem.initial_state
+    with MemoryGuard(
+        max_expansions=max_expansions,
+        memory_limit_kb=memory_limit_kb,
+        track_memory=track_memory,
+    ) as guard:
+        start = initial_state if initial_state is not None else problem.initial_state
         nodes_expanded = 0
         nodes_generated = 1
 
@@ -93,12 +99,18 @@ def greedy_best_first(
     heuristic: str | HeuristicFn = "h_dakiya",
     max_expansions: int | None = None,
     memory_limit_kb: float | None = None,
+    initial_state: DeliveryState | None = None,
+    track_memory: bool = True,
 ) -> SearchResult:
     """Run from-scratch Greedy Best-First Search minimizing ``f(n) = h(n)``."""
     h_fn = _resolve_heuristic(heuristic)
     trace = CellTrace()
-    with MemoryGuard(max_expansions=max_expansions, memory_limit_kb=memory_limit_kb) as guard:
-        start = problem.initial_state
+    with MemoryGuard(
+        max_expansions=max_expansions,
+        memory_limit_kb=memory_limit_kb,
+        track_memory=track_memory,
+    ) as guard:
+        start = initial_state if initial_state is not None else problem.initial_state
         nodes_expanded = 0
         nodes_generated = 1
 
@@ -142,6 +154,8 @@ def astar(
     heuristic: str | HeuristicFn = "h_dakiya",
     max_expansions: int | None = None,
     memory_limit_kb: float | None = None,
+    initial_state: DeliveryState | None = None,
+    track_memory: bool = True,
 ) -> SearchResult:
     """Run from-scratch A* Search minimizing ``f(n) = g(n) + h(n)``."""
     return _weighted_best_first(
@@ -151,6 +165,8 @@ def astar(
         algorithm_label="A*",
         max_expansions=max_expansions,
         memory_limit_kb=memory_limit_kb,
+        initial_state=initial_state,
+        track_memory=track_memory,
     )
 
 
@@ -160,6 +176,8 @@ def weighted_astar(
     weight: float = 1.5,
     max_expansions: int | None = None,
     memory_limit_kb: float | None = None,
+    initial_state: DeliveryState | None = None,
+    track_memory: bool = True,
 ) -> SearchResult:
     """Run from-scratch Weighted A* Search minimizing ``f(n) = g(n) + w * h(n)``."""
     return _weighted_best_first(
@@ -169,6 +187,8 @@ def weighted_astar(
         algorithm_label="Weighted A*",
         max_expansions=max_expansions,
         memory_limit_kb=memory_limit_kb,
+        initial_state=initial_state,
+        track_memory=track_memory,
     )
 
 
@@ -179,6 +199,8 @@ def solve_informed(
     weight: float = 1.5,
     max_expansions: int | None = None,
     memory_limit_kb: float | None = None,
+    initial_state: DeliveryState | None = None,
+    track_memory: bool = True,
 ) -> SearchResult:
     """Dispatch an informed Part B search algorithm by name."""
     normalized = algorithm.strip()
@@ -188,6 +210,8 @@ def solve_informed(
             heuristic=heuristic,
             max_expansions=max_expansions,
             memory_limit_kb=memory_limit_kb,
+            initial_state=initial_state,
+            track_memory=track_memory,
         )
     if normalized == "A*":
         return astar(
@@ -195,6 +219,8 @@ def solve_informed(
             heuristic=heuristic,
             max_expansions=max_expansions,
             memory_limit_kb=memory_limit_kb,
+            initial_state=initial_state,
+            track_memory=track_memory,
         )
     if normalized == "Weighted A*":
         return weighted_astar(
@@ -203,5 +229,7 @@ def solve_informed(
             weight=weight,
             max_expansions=max_expansions,
             memory_limit_kb=memory_limit_kb,
+            initial_state=initial_state,
+            track_memory=track_memory,
         )
     raise ValueError(f"Unsupported informed algorithm {algorithm!r}; expected one of {INFORMED_ALGORITHMS}")

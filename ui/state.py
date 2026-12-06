@@ -21,6 +21,8 @@ class UIControlsState:
     third_twist_enabled: bool = config.THIRD_TWIST_ENABLED
     show_search_wave: bool = False
     show_rival_lookahead: bool = True
+    live_simulation: bool = True
+    sim_seed: int = 42
     use_official_defaults: bool = True
 
 
@@ -42,6 +44,8 @@ def init_session_state(session_state: Any, base_instance: Instance) -> None:
         "ui_third_twist_enabled": bool(config.THIRD_TWIST_ENABLED),
         "ui_show_search_wave": False,
         "ui_show_rival_lookahead": True,
+        "ui_live_simulation": True,
+        "ui_sim_seed": 42,
     }
     for key, value in defaults.items():
         if key not in session_state:
@@ -56,6 +60,8 @@ def reset_to_official_defaults(session_state: Any, base_instance: Instance) -> N
     session_state["ui_tolls_enabled"] = bool(config.TOLLS_ENABLED)
     session_state["ui_wind_enabled"] = bool(config.WIND_ENABLED)
     session_state["ui_third_twist_enabled"] = bool(config.THIRD_TWIST_ENABLED)
+    session_state["ui_live_simulation"] = True
+    session_state["ui_sim_seed"] = 42
 
 
 def load_active_instance(session_state: Any) -> Instance:

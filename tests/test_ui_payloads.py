@@ -4,7 +4,7 @@ from pathlib import Path
 
 import config
 from ui.components.scene_bridge import build_scene_html
-from ui.payloads import SCHEMA_VERSION, build_scene_payload
+from ui.payloads import SCHEMA_VERSION, build_scene_payload, run_live_simulation
 from world.instance import load_instance
 
 
@@ -133,4 +133,24 @@ def test_streamlit_app_renders_via_apptest():
     jammer_box = next(cb for cb in at.sidebar.checkbox if "3rd Custom Twist" in cb.label)
     jammer_box.set_value(True).run(timeout=30)
     assert not at.exception
+
+    # Live stochastic rollout metrics & Simulation seed control are rendered and react to slip=0.50.
+    assert any("Simulation seed" in ni.label for ni in at.sidebar.number_input)
+    slip_slider = next(s for s in at.sidebar.slider if "Slip probability" in s.label)
+    slip_slider.set_value(0.50).run(timeout=30)
+    assert not at.exception
+    assert any("Replans Triggered" in m.label for m in at.metric)
+
+
+def test_build_scene_payload_wires_live_stochastic_simulation():
+    inst = load_instance(slip_probability_override=0.50, wind_enabled=True)
+    sim_res = run_live_simulation(inst, seed=42)
+    payload = build_scene_payload(inst, algorithm="A*", simulation_result=sim_res)
+
+    assert payload["simulation"]["mode"] == "live_stochastic"
+    assert len(payload["simulation"]["timeline"]) == len(sim_res.frames)
+    assert any(
+        f["slipped"] or f["wind_pushed"] or f["replanned"]
+        for f in payload["simulation"]["timeline"]
+    )
 

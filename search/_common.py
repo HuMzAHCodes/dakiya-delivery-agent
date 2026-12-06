@@ -16,27 +16,30 @@ class MemoryGuard:
         self,
         max_expansions: int | None,
         memory_limit_kb: float | None,
+        track_memory: bool = True,
     ) -> None:
         self.max_expansions = max_expansions
         self.memory_limit_kb = memory_limit_kb
+        self._track_memory = track_memory or (memory_limit_kb is not None)
         self._was_tracing = False
         self._baseline_bytes = 0
         self._started_t = 0.0
 
     def __enter__(self) -> "MemoryGuard":
-        self._was_tracing = tracemalloc.is_tracing()
-        if self._was_tracing:
-            current, _ = tracemalloc.get_traced_memory()
-            self._baseline_bytes = current
-            tracemalloc.reset_peak()
-        else:
-            tracemalloc.start()
-            self._baseline_bytes = 0
+        if self._track_memory:
+            self._was_tracing = tracemalloc.is_tracing()
+            if self._was_tracing:
+                current, _ = tracemalloc.get_traced_memory()
+                self._baseline_bytes = current
+                tracemalloc.reset_peak()
+            else:
+                tracemalloc.start()
+                self._baseline_bytes = 0
         self._started_t = time.perf_counter()
         return self
 
     def __exit__(self, exc_type: object, exc_val: object, exc_tb: object) -> None:
-        if not self._was_tracing and tracemalloc.is_tracing():
+        if self._track_memory and not self._was_tracing and tracemalloc.is_tracing():
             tracemalloc.stop()
 
     def elapsed_ms(self) -> float:
@@ -104,7 +107,8 @@ def build_success_result(
     """Build a completed ``SearchResult`` from a goal trajectory."""
     cells_path = tuple((s.row, s.col) for s in states_path)
     total_cost = problem.path_cost(states_path)
-    budget_used = problem.initial_budget - states_path[-1].budget_left if problem.initial_budget > 0 else 0
+    start_budget = states_path[0].budget_left
+    budget_used = start_budget - states_path[-1].budget_left if start_budget > 0 else 0
     return SearchResult(
         algorithm=algorithm,
         success=True,
