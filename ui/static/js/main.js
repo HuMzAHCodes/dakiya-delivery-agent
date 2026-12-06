@@ -11,43 +11,49 @@
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.outputEncoding = THREE.sRGBEncoding;
-  renderer.toneMapping = THREE.NoToneMapping;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.05;
 
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color(0xf1f5f9);
-  scene.fog = new THREE.Fog(0xf1f5f9, 105, 220);
+  scene.background = new THREE.Color(0xf2f5fa);
+  scene.fog = new THREE.FogExp2(0xf2f5fa, 0.0042);
 
   const N = payload.instance.grid_size;
-  const camera = new THREE.PerspectiveCamera(44, 16 / 9, 0.1, 260);
-  camera.position.set(N * 0.66, N * 0.74, N * 0.68);
+  // Narrow 26-deg lens delivers soft architectural isometric framing while preserving smooth orbit/chase.
+  const camera = new THREE.PerspectiveCamera(26, 16 / 9, 0.5, 400);
+  camera.position.set(N * 1.15, N * 1.12, N * 1.15);
 
   const controls = new THREE.OrbitControls(camera, canvas);
   controls.enableDamping = true;
   controls.dampingFactor = 0.08;
-  controls.maxPolarAngle = Math.PI * 0.48;
-  controls.minDistance = 8;
-  controls.maxDistance = N * 2.2;
+  controls.maxPolarAngle = Math.PI * 0.46;
+  controls.minDistance = 12;
+  controls.maxDistance = N * 3.8;
 
-  // Balanced studio daylight lighting (preserves crisp sRGB voxel colors)
-  const hemiLight = new THREE.HemisphereLight(0xffffff, 0x94a3b8, 0.65);
+  // Soft studio claymorphism lighting (sky dome + warm key sun + pastel sky bounce)
+  const hemiLight = new THREE.HemisphereLight(0xffffff, 0xdbe4f0, 1.15);
   scene.add(hemiLight);
 
-  const dirLight = new THREE.DirectionalLight(0xffffff, 0.85);
-  dirLight.position.set(N * 0.58, N * 1.15, N * 0.46);
+  const dirLight = new THREE.DirectionalLight(0xfffaf0, 1.05);
+  dirLight.position.set(N * 0.65, N * 1.25, N * 0.42);
   dirLight.castShadow = true;
   dirLight.shadow.mapSize.width = 2048;
   dirLight.shadow.mapSize.height = 2048;
-  dirLight.shadow.bias = -0.0005;
-  const half = N * 0.75;
+  dirLight.shadow.bias = -0.0004;
+  const half = N * 0.78;
   dirLight.shadow.camera.left = -half;
   dirLight.shadow.camera.right = half;
   dirLight.shadow.camera.top = half;
   dirLight.shadow.camera.bottom = -half;
   scene.add(dirLight);
 
-  const fillLight = new THREE.DirectionalLight(0xf8fafc, 0.22);
-  fillLight.position.set(-N * 0.55, N * 0.65, -N * 0.45);
+  const fillLight = new THREE.DirectionalLight(0xe0f2fe, 0.48);
+  fillLight.position.set(-N * 0.6, N * 0.7, -N * 0.5);
   scene.add(fillLight);
+
+  const rimLight = new THREE.DirectionalLight(0xffe4e6, 0.24);
+  rimLight.position.set(N * 0.2, N * 0.45, -N * 0.85);
+  scene.add(rimLight);
 
   const city = ns.buildCity(scene, payload);
   const entities = ns.createEntities(scene, payload);

@@ -5,7 +5,6 @@ window.Dakiya3D = window.Dakiya3D || {};
 
   ns.createTimeline = function (payload, city, entities, camera, controls) {
     const N = payload.instance.grid_size;
-    const grid = payload.instance.grid;
     const frames = payload.simulation.timeline || [];
     const maxStep = Math.max(0, frames.length - 1);
 
@@ -23,10 +22,10 @@ window.Dakiya3D = window.Dakiya3D || {};
       state.cameraMode = mode;
       if (mode === "iso") {
         controls.target.set(0, 0, 0);
-        camera.position.set(N * 0.65, N * 0.72, N * 0.68);
+        camera.position.set(N * 1.15, N * 1.12, N * 1.15);
       } else if (mode === "top") {
         controls.target.set(0, 0, 0);
-        camera.position.set(0, N * 1.15, 0.01);
+        camera.position.set(0, N * 2.05, 0.01);
       }
       controls.update();
     }
@@ -49,10 +48,8 @@ window.Dakiya3D = window.Dakiya3D || {};
       const f0 = frames[idx0];
       const f1 = frames[idx1];
 
-      const ay0 = ns.getSurfaceY(grid, f0.agent[0], f0.agent[1]);
-      const ay1 = ns.getSurfaceY(grid, f1.agent[0], f1.agent[1]);
-      const a0 = ns.gridToWorld(f0.agent[0], f0.agent[1], N, ay0);
-      const a1 = ns.gridToWorld(f1.agent[0], f1.agent[1], N, ay1);
+      const a0 = ns.gridToWorld(f0.agent[0], f0.agent[1], N, 0.08);
+      const a1 = ns.gridToWorld(f1.agent[0], f1.agent[1], N, 0.08);
       entities.courier.position.lerpVectors(a0, a1, alpha);
 
       const dx = a1.x - a0.x;
@@ -62,10 +59,8 @@ window.Dakiya3D = window.Dakiya3D || {};
       }
       entities.courier.rotation.z = f0.slipped ? Math.sin(elapsed * 22) * 0.22 : 0;
 
-      const ry0 = ns.getSurfaceY(grid, f0.rival[0], f0.rival[1]);
-      const ry1 = ns.getSurfaceY(grid, f1.rival[0], f1.rival[1]);
-      const r0 = ns.gridToWorld(f0.rival[0], f0.rival[1], N, ry0);
-      const r1 = ns.gridToWorld(f1.rival[0], f1.rival[1], N, ry1);
+      const r0 = ns.gridToWorld(f0.rival[0], f0.rival[1], N, 0.08);
+      const r1 = ns.gridToWorld(f1.rival[0], f1.rival[1], N, 0.08);
       entities.rival.position.lerpVectors(r0, r1, alpha);
       entities.threatRing.scale.setScalar(1 + 0.14 * Math.sin(elapsed * 4));
 
@@ -85,11 +80,11 @@ window.Dakiya3D = window.Dakiya3D || {};
 
       if (state.cameraMode === "chase") {
         controls.target.lerp(entities.courier.position, 0.12);
-        const desired = entities.courier.position.clone().add(new THREE.Vector3(6, 7.5, 6));
+        const desired = entities.courier.position.clone().add(new THREE.Vector3(10.5, 13.0, 10.5));
         camera.position.lerp(desired, 0.08);
       } else if (state.cameraMode === "rival") {
         controls.target.lerp(entities.rival.position, 0.12);
-        const desired = entities.rival.position.clone().add(new THREE.Vector3(6, 7.5, 6));
+        const desired = entities.rival.position.clone().add(new THREE.Vector3(10.5, 13.0, 10.5));
         camera.position.lerp(desired, 0.08);
       }
 
