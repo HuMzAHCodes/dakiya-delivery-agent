@@ -38,6 +38,16 @@ def test_build_scene_payload_preview_and_live_override():
     assert preview["twists"]["tolls_enabled"] is False
     assert preview["twists"]["wind_enabled"] is False
     assert preview["twists"]["third_twist_enabled"] is True
+    assert len(preview["twists"]["custom_overlays"]) == 5
+    tower_overlays = [ov for ov in preview["twists"]["custom_overlays"] if ov["type"] == "jammer_tower"]
+    rival_overlays = [ov for ov in preview["twists"]["custom_overlays"] if ov["type"] == "rival_jammer"]
+    assert len(tower_overlays) == 4
+    assert all(ov["radius"] == config.JAMMER_RADIUS for ov in tower_overlays)
+    assert rival_overlays == [{"type": "rival_jammer", "radius": config.RIVAL_JAMMER_RADIUS}]
+
+    no_third = build_scene_payload(inst, third_twist_enabled=False)
+    assert no_third["twists"]["custom_overlays"] == []
+    assert len(no_third["twists"]["toll_gates"]) == 20
 
     live = build_scene_payload(
         inst,
@@ -77,4 +87,9 @@ def test_streamlit_app_renders_via_apptest():
     at.run(timeout=20)
     assert not at.exception
     assert len(at.tabs) == 4
+
+    # Toggle the 3rd Custom Twist checkbox in sidebar and verify clean re-run.
+    jammer_box = next(cb for cb in at.sidebar.checkbox if "3rd Custom Twist" in cb.label)
+    jammer_box.set_value(True).run(timeout=20)
+    assert not at.exception
 

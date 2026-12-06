@@ -60,7 +60,15 @@ def load_active_instance(session_state: Any) -> Instance:
         An ``Instance`` reflecting either official defaults or live overrides.
     """
     base = load_instance()
-    slip_override = session_state.get("ui_slip_probability")
-    if slip_override is not None and abs(float(slip_override) - base.slip_probability) > 1e-9:
-        return load_instance(slip_probability_override=float(slip_override))
-    return base
+    slip_val = session_state.get("ui_slip_probability")
+    slip_override = (
+        float(slip_val)
+        if slip_val is not None and abs(float(slip_val) - base.slip_probability) > 1e-9
+        else None
+    )
+    return load_instance(
+        slip_probability_override=slip_override,
+        tolls_enabled=session_state.get("ui_tolls_enabled"),
+        wind_enabled=session_state.get("ui_wind_enabled"),
+        third_twist_enabled=session_state.get("ui_third_twist_enabled"),
+    )

@@ -1,9 +1,9 @@
-# Sprint 01 — Engineering, Architecture & Portfolio Notes
+# Sprint 01–03 — Engineering, Architecture & Portfolio Notes
 
 **Project:** Dakiya — Autonomous Delivery Agent under Uncertainty and Competition (CS-370 AI OEL)  
-**Branch:** `chore/venv-baseline` (pushed to `origin/chore/venv-baseline`)  
-**Verified Commits:** `ae28ac9`, `ff39380`, `50cb7e8`, `938e89c`  
-**Stack:** Python `3.13.7`, NumPy `2.5.5`, Streamlit `1.68.0`, Three.js (r147, offline vendored), `OrbitControls`, `pytest 9.2.0`
+**Branches Covered:** `chore/venv-baseline` (Sprint 01), `part-a/cost-map-peas` (Sprint 02), `part-a/twists-engine` (Sprint 03)  
+**Verified Commits:** Sprint 01 (`ae28ac9`, `ff39380`, `50cb7e8`, `938e89c`, `ffde6db`) • Sprint 02 (`893b63f`, `7ae006c`) • Sprint 03 (`part-a/twists-engine`, uncommitted pending browser visual check)  
+**Stack:** Python `3.13.7`, NumPy `2.5.5`, Pandas `3.1.2`, Matplotlib `3.11.2`, Streamlit `1.68.0`, Three.js (r147, offline vendored), `OrbitControls`, `pytest 9.2.0`
 
 ---
 
@@ -95,3 +95,110 @@ Each statement below follows:
 - *Built a procedural Soft 3D Isometric Claymorphism renderer using beveled `ExtrudeGeometry`, `InstancedMesh` batching, and `128x128` procedural `CanvasTexture` materials (`sRGB`) to distinguish 5 terrain and hazard classes with interactive `Raycaster` tile inspection.*
 - *Diagnosed and resolved top-down 3D contrast washout by tuning ACES Filmic tone mapping (`1.05 -> 0.90`), minimizing distance fog (`0.0042 -> 0.0012`), and replacing solid frontier overlays with hollow `ShapeGeometry` perimeter frames.*
 - *Standardized a Python `3.13.7` virtual environment and automated `pytest` + `streamlit.testing.v1.AppTest` regression suite (`23/23` passing tests), fixing a `ModuleNotFoundError` startup path bug and enforcing deterministic `SHA-256` instance validation.*
+
+---
+
+# Part II — Sprint 02: Vectorized Cost Map, Benchmark Pipeline & PEAS Formalisation
+
+**Branch:** `part-a/cost-map-peas` (`893b63f`, `7ae006c`)  
+**Automated Gate:** `28 passed in 8.90s` (`0` failures, `0` skipped) • `experiments/exp_part_a.py` stamped outputs generated
+
+## 8. Sprint 02 Executive Summary
+
+Sprint 02 completed Part A's computational world-modeling foundation by implementing a bit-for-bit equivalent NumPy-vectorized traversal cost matrix vs. pure-Python loop baseline in [world/cost_map.py](file:///d:/Courses/7th%20Semester/AI/Lab/OEL/world/cost_map.py), building an automated reproducible experiment runner ([experiments/exp_part_a.py](file:///d:/Courses/7th%20Semester/AI/Lab/OEL/experiments/exp_part_a.py)) with scaling benchmarks across `20x20` to `256x256` grids, formalizing PEAS and all 6 environment properties across all three twists ([docs/part_a_peas_and_environment.md](file:///d:/Courses/7th%20Semester/AI/Lab/OEL/docs/part_a_peas_and_environment.md)), wiring real benchmarks and terrain breakdowns into Mission Control ([ui/app.py](file:///d:/Courses/7th%20Semester/AI/Lab/OEL/ui/app.py)), and resolving a persistent cyan per-tile border artifact in [ui/static/js/effects.js](file:///d:/Courses/7th%20Semester/AI/Lab/OEL/ui/static/js/effects.js).
+
+---
+
+## 9. Sprint 02 Portfolio Achievement Statements (Formula-Aligned)
+
+Each statement follows:  
+**`[Strong Engineering Verb] + [Specific Architecture / Mechanism] + [Quantified Baseline-to-Result Delta or Scale] + [Constraint / Trade-off Solved]`**
+
+1. **Vectorized** `33x33` (`1,089`-cell) multi-terrain traversal cost matrix construction in [world/cost_map.py](file:///d:/Courses/7th%20Semester/AI/Lab/OEL/world/cost_map.py#L41-L63) using C-backed NumPy fancy indexing (`lookup[instance.grid]` with `BLOCKED_CELL == -1` mapped to the terminal `np.inf` slot), cutting per-map build latency from **`0.30495 ms` (pure-Python nested loops) to `0.01088 ms` (`28.03x` speedup over `200` repeats on official `de0537b9`) and scaling from `15.02x` (`20x20`) to `92.17x` (`256x256`, `65,536` cells)** while remaining bit-for-bit identical (`np.array_equal == True`) to the loop baseline.
+2. **Engineered** a headless reproducible benchmark and reporting pipeline in [experiments/exp_part_a.py](file:///d:/Courses/7th%20Semester/AI/Lab/OEL/experiments/exp_part_a.py) backed by [utils/stamping.py](file:///d:/Courses/7th%20Semester/AI/Lab/OEL/utils/stamping.py), automatically generating `4` stamped Part A artifacts (`cost_map_benchmark.csv`, `cost_map_benchmark.md`, `terrain_distribution.csv`, `cost_map_speedup.png`) with warmup stabilization (`10` warmup iterations + `ddof=1` standard deviation) and `config.STAMP` attribution on every figure and table header.
+3. **Formalized** the agent architecture and environment classification in [docs/part_a_peas_and_environment.md](file:///d:/Courses/7th%20Semester/AI/Lab/OEL/docs/part_a_peas_and_environment.md) across `1,089` cells (`324` road, `239` grass, `166` mud, `74` ford, `286` blocked obstacles) and all `3` environment twists, justifying a hybrid **Goal-Based + Utility-Based** formulation over stateless Simple Reflex rules across `6` AI environment dimensions (`Observable`, `Stochastic`, `Sequential`, `Dynamic`, `Discrete`, `Multi-Agent`).
+4. **Integrated** `@st.cache_data` benchmark memoization and live terrain distribution analytics into Mission Control tabs (`Route Search` Tab 1 and `Metrics & Reproducibility` Tab 4) in [ui/app.py](file:///d:/Courses/7th%20Semester/AI/Lab/OEL/ui/app.py#L58-L160), eliminating redundant UI benchmark re-execution on widget interaction while honoring OEL architecture boundaries (`world/` and `experiments/` zero Streamlit imports).
+5. **Eliminated** a persistent light-blue wireframe border visual defect across clay terrain tiles (`media_1796562197276_548ec212.png`) in [ui/static/js/effects.js](file:///d:/Courses/7th%20Semester/AI/Lab/OEL/ui/static/js/effects.js#L12-L26) and [ui/state.py](file:///d:/Courses/7th%20Semester/AI/Lab/OEL/ui/state.py#L19-L38) by replacing the persistent `InstancedMesh` perimeter `waveMesh` (`0x38bdf8`) with a single transient moving `RingGeometry` frontier pulse (`wavePulse`) and defaulting `ui_show_search_wave = False`, restoring `100%` unoccluded clay surface colors while expanding automated test coverage (`23 -> 28` passing tests).
+
+---
+
+## 10. Sprint 02 Engineering Decisions, Mechanisms & Outcomes
+
+### 10.1 Engineering Decisions & Trade-Offs
+| Decision | Choice Made | Alternative Rejected | Constraint / Trade-Off Solved |
+| :--- | :--- | :--- | :--- |
+| **Vectorization Strategy** | 5-element `float64` lookup array `[1.0, 3.0, 4.0, 5.0, inf]` + `lookup[grid]` fancy indexing | Cascaded `np.where(...)` or boolean masks per terrain class | Exploits Python/NumPy negative indexing so `BLOCKED_CELL = -1` maps directly to `lookup[4] = np.inf` in a single pass with zero intermediate mask allocations. |
+| **Benchmark Discipline** | Warmup passes (`warmup=10`) + `time.perf_counter()` mean/std + `np.array_equal` check | Single-shot timing or `time.time()` | Eliminates cold-cache jitter on sub-20 microsecond vectorized array allocations and cryptographically guarantees zero silent numerical divergence from loop semantics. |
+| **UI Benchmark Caching** | `@st.cache_data` keyed by `(instance_id, terrain_items, nonce)` with interactive Re-run button | Re-benchmarking `50`/`200` repeats on every Streamlit rerun | Keeps Streamlit slider/checkbox interactions responsive without stalling the main thread while still allowing on-demand live benchmarking. |
+| **Search Wave Overlay** | Single transient `RingGeometry` (`wavePulse`) + `ui_show_search_wave = False` default | Persistent per-cell `InstancedMesh` hollow frames (`waveMesh`) | Solved user-reported persistent cyan border clutter on neighboring grass/mud tiles caused by an instantaneous multi-hundred-cell `waveMesh` flood at `idx * 120` in preview mode. |
+
+### 10.2 Verified Outcomes vs. Unquantified Measurements (Sprint 02)
+- **Measured Official `de0537b9` (`33x33`, `200` repeats in `exp_part_a.py`):**
+  - Vectorized mean: **`0.01088 ms`** vs. Pure-Python Loop mean: **`0.30495 ms`** (**`28.03x` speedup**), `outputs_identical = True`.
+- **Measured Scaling Suite (`50` repeats, recorded verbatim in [outputs/part_a/cost_map_benchmark.md](file:///d:/Courses/7th%20Semester/AI/Lab/OEL/outputs/part_a/cost_map_benchmark.md)):**
+  - `20x20` (`400` cells): `0.0091 ms` vs `0.13675 ms` -> **`15.02x`** speedup (`identical = True`)
+  - `33x33` (`1,089` cells): `0.01272 ms` vs `0.40992 ms` -> **`32.24x`** speedup (`identical = True`)
+  - `64x64` (`4,096` cells): `0.02611 ms` vs `1.20115 ms` -> **`46.00x`** speedup (`identical = True`)
+  - `128x128` (`16,384` cells): `0.05235 ms` vs `4.15126 ms` -> **`79.29x`** speedup (`identical = True`)
+  - `256x256` (`65,536` cells): `0.18747 ms` vs `17.2802 ms` -> **`92.17x`** speedup (`identical = True`)
+- **Verified `de0537b9` Terrain Breakdown ([outputs/part_a/terrain_distribution.csv](file:///d:/Courses/7th%20Semester/AI/Lab/OEL/outputs/part_a/terrain_distribution.csv)):**
+  - `road (0)`: `324` (`29.75%`, cost `1.0`) • `grass (1)`: `239` (`21.95%`, cost `3.0`) • `mud (2)`: `166` (`15.24%`, cost `4.0`, slick) • `ford (3)`: `74` (`6.80%`, cost `5.0`, slick) • `blocked (-1)`: `286` (`26.26%`, `inf`).
+- **Automated Tests:** **`28 passed in 8.90s`** (`5` new tests in `tests/test_cost_map.py`).
+- **Explicitly Unquantified:** End-to-end WebGL GPU memory/FPS delta after removing the `waveMesh` `InstancedMesh` pass (*unquantified*).
+
+---
+
+# Part III — Sprint 03: Twists Engine (`tolls`, `wind`, `jammers`) & 3D Overlays
+
+**Branch:** `part-a/twists-engine` (cut from `part-a/cost-map-peas`)  
+**Automated Gate:** `32 passed in 13.74s` (`pytest -v` including [tests/test_twists.py](file:///d:/Courses/7th%20Semester/AI/Lab/OEL/tests/test_twists.py) & `AppTest` twist toggle) • `node --check` passed (`NODE_JS_SYNTAX_OK`)
+
+## 11. Sprint 03 Executive Summary
+
+Sprint 03 materialized all three dynamic rule twists deterministically in [world/twists.py](file:///d:/Courses/7th%20Semester/AI/Lab/OEL/world/twists.py) (`toll_gates_budget`, `wind_drift`, and custom 3rd twist `jammer_zones`), integrated them into [world/instance.py](file:///d:/Courses/7th%20Semester/AI/Lab/OEL/world/instance.py) with an exact multi-stop minimum-toll feasibility proof, extended the JSON bridge and live Streamlit sidebar override layer ([ui/state.py](file:///d:/Courses/7th%20Semester/AI/Lab/OEL/ui/state.py), [ui/payloads.py](file:///d:/Courses/7th%20Semester/AI/Lab/OEL/ui/payloads.py)), and built pulsing translucent 3D Signal Jammer Zone domes, spires, and dynamic HUD inspection in Three.js ([ui/static/js/effects.js](file:///d:/Courses/7th%20Semester/AI/Lab/OEL/ui/static/js/effects.js), [ui/static/js/hud.js](file:///d:/Courses/7th%20Semester/AI/Lab/OEL/ui/static/js/hud.js)).
+
+---
+
+## 12. Sprint 03 Portfolio Achievement Statements (Formula-Aligned)
+
+Each statement follows:  
+**`[Strong Engineering Verb] + [Specific Architecture / Mechanism] + [Quantified Baseline-to-Result Delta or Scale] + [Constraint / Trade-off Solved]`**
+
+1. **Engineered** a deterministic SHA-256 sub-seeded twist generation engine in [world/twists.py](file:///d:/Courses/7th%20Semester/AI/Lab/OEL/world/twists.py) derived from `config.seed_for("twists")`, isolating independent RNG streams across `"tolls"`, `"wind"`, and `"jammers"` so enabling or toggling any twist never alters the coordinates or parameters of the remaining `2` twists across `1,089` grid cells.
+2. **Implemented** an exact from-scratch multi-stop Dijkstra toll-feasibility verifier (`minimum_toll_for_all_stops` over bitmask state `(row, col, delivered_mask)`) in [world/twists.py](file:///d:/Courses/7th%20Semester/AI/Lab/OEL/world/twists.py#L75-L120), pairing `20` corridor-weighted toll gates (`fee ∈ {1, 2, 3}`) with a guaranteed-feasible budget (`toll_budget = max(8, min_required + 6)` = `8` on `de0537b9` where bypass `min_toll == 0`) to eliminate unsolvable seeded instances under both default and live-viva stop overrides.
+3. **Designed and parameterized** the group's custom 3rd twist (`jammer_zones`) across [config.py](file:///d:/Courses/7th%20Semester/AI/Lab/OEL/config.py#L86-L93) and [world/twists.py](file:///d:/Courses/7th%20Semester/AI/Lab/OEL/world/twists.py#L176-L310), placing `4` spatially separated static jammer towers (`min_spacing = 4` cells, Euclidean `radius = 2`, `+2` stabilization cost) plus a dynamic `radius = 3` interceptor aura and capped slip multiplier (`2x` base slip capped at `0.60`, doubling `0.22 -> 0.44`) while leaving `config.THIRD_TWIST_ENABLED = False` by default until instructor sign-off.
+4. **Extended** the Streamlit live-viva override pipeline and JSON v1.0 contract in [ui/state.py](file:///d:/Courses/7th%20Semester/AI/Lab/OEL/ui/state.py#L53-L71), [ui/payloads.py](file:///d:/Courses/7th%20Semester/AI/Lab/OEL/ui/payloads.py#L140-L195), and [world/instance.py](file:///d:/Courses/7th%20Semester/AI/Lab/OEL/world/instance.py#L125-L220) to support stateless dynamic regeneration of `toll_gates`, `wind_direction`, and `custom_overlays` (`jammer_tower` + `rival_jammer`) without mutating `config.py` globals or polluting `overrides_applied` when sidebar values match official defaults.
+5. **Built** animated WebGL2 Signal Jammer Zone 3D overlays and raycaster hazard inspection in [ui/static/js/effects.js](file:///d:/Courses/7th%20Semester/AI/Lab/OEL/ui/static/js/effects.js#L85-L220), [ui/static/js/main.js](file:///d:/Courses/7th%20Semester/AI/Lab/OEL/ui/static/js/main.js#L76-L77), and [ui/static/js/hud.js](file:///d:/Courses/7th%20Semester/AI/Lab/OEL/ui/static/js/hud.js#L28-L135), syncing a pulsing translucent violet `rival_jammer` hemisphere dome (`radius = 3`) directly to `entities.rival.position` every frame (`0`-frame lag) and updating hover tooltips and legend swatches across all `32/32` passing automated `pytest` tests and headless `node --check` validation.
+
+---
+
+## 13. Sprint 03 Technical Architecture, Trade-Offs & Root-Cause Fixes
+
+### 13.1 Engineering Decisions & Trade-Offs
+| Decision | Choice Made | Alternative Rejected | Constraint / Trade-Off Solved |
+| :--- | :--- | :--- | :--- |
+| **RNG Stream Decoupling** | Per-twist SHA-256 sub-seeds (`_subseed(seed, "tolls" \| "wind" \| "jammers")`) | Single shared `np.random.Generator` sequentially consumed across twists | Prevents toggling `THIRD_TWIST_ENABLED` or `WIND_ENABLED` from shifting random draw order and mutating toll-gate coordinates. |
+| **Toll Placement & Slack** | `~40%` shortest-BFS-corridor cells + `~60%` random free cells (`20` total gates) and `max(8, min_required + 6)` budget | Purely uniform random gates or unverified fixed budget | Ensures tolls intersect plausible shortest routes (creating a cost-vs-budget trade-off in Part B) while mathematically guaranteeing a valid tour exists within `toll_budget`. |
+| **Euclidean Jammer Geometry** | Circular Euclidean check `(dr^2 + dc^2 <= R^2)` with `jammer_radius = 2`, `rival_jammer_radius = 3` | Manhattan diamond `abs(dr) + abs(dc) <= R` | Matches the isotropic spherical broadcast physics and translucent Three.js `SphereGeometry` / `RingGeometry` domes accurately without visual-vs-solver mismatch. |
+| **Dual Payload Fallback** | Populate `custom_overlays` from `instance.jammer_towers`, falling back to `generate_twists(instance, third_twist_enabled=True)` when UI toggles live on a base `Instance` | Requiring callers of `build_scene_payload(..., third_twist_enabled=True)` to pre-reload `Instance` | Ensures direct API calls and live Streamlit sidebar checkbox flips always yield synchronized 3D jammer overlays without mutating global config. |
+
+### 13.2 Official `de0537b9` Materialized Twist Profile
+- **`toll_gates_budget` (`TOLLS_ENABLED = True`):** `20` seeded toll gates (`fee ∈ {1, 2, 3}`), exact `minimum_toll_for_all_stops == 0` (detour exists), allocated `toll_budget = 8`.
+- **`wind_drift` (`WIND_ENABLED = True`):** Cardinal direction `(-1, 0)` (`North`), `wind_probability = 0.15`.
+- **`jammer_zones` (when `THIRD_TWIST_ENABLED = True`):** `4` towers at `((4, 27), (19, 17), (22, 27), (28, 27))`, `jammer_radius = 2`, `rival_jammer_radius = 3`, `jammer_shield_cost = 2`, `effective_slip_probability(0.22, in_jammer=True) = 0.44` (`2x`, capped at `0.60`).
+
+### 13.3 Challenges & Verified Outcomes vs. Unquantified Checks
+- **Challenge — Frame Sync for Dynamic Rival Aura:** Calling `effects.update()` before `timeline.updateFrame()` in [ui/static/js/main.js](file:///d:/Courses/7th%20Semester/AI/Lab/OEL/ui/static/js/main.js#L76-L77) would lag the Interceptor's `radius = 3` violet dome by one render frame during playback. *Fix:* Reordered `timeline.updateFrame(dt, elapsed, hud.update)` ahead of `effects.update(dt, elapsed, entities)` so `rivalJammer.group.position` tracks `entities.rival.position` instantaneously.
+- **Verified Automated Results:**
+  - `.\.venv\Scripts\python.exe -m pytest -v`: **`32 passed` in `13.74s`** (`0` failures, `0` skipped), adding `4` twist-engine unit/feasibility tests in [tests/test_twists.py](file:///d:/Courses/7th%20Semester/AI/Lab/OEL/tests/test_twists.py) and expanding `AppTest` in [tests/test_ui_payloads.py](file:///d:/Courses/7th%20Semester/AI/Lab/OEL/tests/test_ui_payloads.py) to toggle `"Enable 3rd Custom Twist"` live.
+  - `node --check ui/static/js/effects.js ui/static/js/hud.js ui/static/js/main.js`: exited `0` (`NODE_JS_SYNTAX_OK`).
+- **Explicitly Unquantified / Pending in Sprint 03:**
+  - **Live Chrome DevTools Visual Verification:** Automated `browser` subagent could not attach to Chrome on `http://localhost:8502` (`DevToolsActivePort` absent because Chrome remote debugging was disabled); visual inspection of the pulsing violet Jammer domes, amber toll arches, and runtime WebGL FPS remains *unquantified / pending manual verification* via `streamlit run ui/app.py`.
+
+---
+
+## 14. Expanded ATS-Friendly Resume Bullet Bank (Sprints 02–03)
+
+- *Accelerated `33x33` to `256x256` multi-terrain grid cost-map generation by **`28.03x`** (`0.30495 ms -> 0.01088 ms` on `33x33`) and up to **`92.17x`** (`65,536` cells) using single-pass NumPy fancy indexing (`lookup[grid]`) while preserving bit-for-bit floating-point equivalence (`np.array_equal == True`) with pure-Python nested loops.*
+- *Built a deterministic multi-twist simulation rules engine (`SHA-256` sub-seeded RNG streams) featuring corridor-weighted toll gates validated via exact from-scratch multi-stop bitmask Dijkstra feasibility search, directional wind drift, and Euclidean signal-jammer interference zones (`2x` capped slip risk).*
+- *Extended a decoupled Python-to-Three.js JSON scene bridge (`schema v1.0`) and Streamlit live-override state manager to dynamically toggle WebGL2 translucent pulsing jammer domes (`SphereGeometry`/`RingGeometry`), toll arches, and raycasted hazard tooltips across `32/32` passing automated `pytest` and headless UI tests.*

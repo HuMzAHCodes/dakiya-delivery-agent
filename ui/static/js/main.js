@@ -73,8 +73,8 @@
     const dt = Math.min(clock.getDelta(), 0.1);
     const elapsed = clock.elapsedTime;
 
-    effects.update(dt, elapsed);
     timeline.updateFrame(dt, elapsed, hud.update);
+    effects.update(dt, elapsed, entities);
     controls.update();
     renderer.render(scene, camera);
   }

@@ -16,6 +16,16 @@ from world.instance import (
     InvalidOverrideError,
     load_instance,
 )
+from world.twists import (
+    TwistConfig,
+    effective_slip_probability,
+    generate_twists,
+    generate_twists_for_grid,
+    is_in_jammer_zone,
+    is_toll_budget_feasible,
+    jammer_step_cost,
+    minimum_toll_for_all_stops,
+)
 
 __all__ = [
     "BLOCKED_CELL",
@@ -23,11 +33,19 @@ __all__ = [
     "Instance",
     "InstanceMismatchError",
     "InvalidOverrideError",
+    "TwistConfig",
     "benchmark_cost_map",
     "benchmark_scaling",
     "build_cost_lookup",
     "build_cost_map_loop",
     "build_cost_map_vectorized",
+    "effective_slip_probability",
+    "generate_twists",
+    "generate_twists_for_grid",
+    "is_in_jammer_zone",
+    "is_toll_budget_feasible",
+    "jammer_step_cost",
     "load_instance",
+    "minimum_toll_for_all_stops",
     "summarize_terrain_distribution",
 ]

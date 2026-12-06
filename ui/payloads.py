@@ -9,7 +9,7 @@ from collections import deque
 from typing import Any
 
 import config
-from world import Instance
+from world import Instance, generate_twists
 
 SCHEMA_VERSION: str = "1.0"
 
@@ -141,6 +141,38 @@ def build_scene_payload(
         for (r, c), fee in instance.toll_gates.items()
     ]
 
+    custom_overlays: list[dict[str, Any]] = []
+    jammer_shield_cost = int(instance.jammer_shield_cost)
+    if third_twist_enabled:
+        if instance.jammer_towers and instance.jammer_radius > 0:
+            jammer_towers = instance.jammer_towers
+            jammer_radius = instance.jammer_radius
+            rival_jammer_radius = instance.rival_jammer_radius or config.RIVAL_JAMMER_RADIUS
+            jammer_shield_cost = instance.jammer_shield_cost or config.JAMMER_COST
+        else:
+            fallback_twists = generate_twists(instance, third_twist_enabled=True)
+            jammer_towers = fallback_twists.jammer_towers
+            jammer_radius = fallback_twists.jammer_radius
+            rival_jammer_radius = fallback_twists.rival_jammer_radius
+            jammer_shield_cost = fallback_twists.jammer_shield_cost
+
+        for tower_r, tower_c in jammer_towers:
+            custom_overlays.append(
+                {
+                    "type": "jammer_tower",
+                    "row": int(tower_r),
+                    "col": int(tower_c),
+                    "radius": int(jammer_radius),
+                }
+            )
+        if rival_jammer_radius > 0:
+            custom_overlays.append(
+                {
+                    "type": "rival_jammer",
+                    "radius": int(rival_jammer_radius),
+                }
+            )
+
     return {
         "schema_version": SCHEMA_VERSION,
         "stamp": config.STAMP,
@@ -167,7 +199,8 @@ def build_scene_payload(
             "wind_direction": [instance.wind_direction[0], instance.wind_direction[1]],
             "wind_probability": float(instance.wind_probability),
             "third_twist_enabled": third_twist_enabled,
-            "custom_overlays": [],
+            "jammer_shield_cost": int(jammer_shield_cost) if third_twist_enabled else 0,
+            "custom_overlays": custom_overlays,
         },
         "search": {
             "algorithm": algorithm,

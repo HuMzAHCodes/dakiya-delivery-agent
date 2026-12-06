@@ -12,6 +12,7 @@ import numpy as np
 
 import config
 from oel_instance import TERRAINS, make_instance, reachable
+from world.twists import generate_twists_for_grid
 
 BLOCKED_CELL: int = -1
 
@@ -39,10 +40,14 @@ class Instance:
         slip_probability: Chance that a move slips (after any override).
         adversary_search_depth: Depth limit for the rival's game search.
         assigned_twists: The two twists the script assigned.
-        toll_gates: Toll gate cell -> toll. Empty until the twists PR (D-6).
-        toll_budget: Starting toll budget. 0 until the twists PR (D-6).
-        wind_direction: (row step, column step) the wind pushes. (0, 0) until D-7.
-        wind_probability: Chance of drifting downwind. 0.0 until D-7.
+        toll_gates: Toll gate cell -> toll. Populated deterministically when TOLLS_ENABLED.
+        toll_budget: Starting toll budget guaranteed feasible for all stops.
+        wind_direction: (row step, column step) the wind pushes. (0, 0) when disabled.
+        wind_probability: Chance of drifting downwind per step. 0.0 when disabled.
+        jammer_towers: Coordinates of fixed Signal Jammer Towers (radius 2).
+        jammer_radius: Active radius around fixed Signal Jammer Towers.
+        rival_jammer_radius: Active radius around the moving Interceptor.
+        jammer_shield_cost: Extra stabilization cost per step inside a jammer zone.
         overrides_applied: Names of config overrides in use; empty = official instance.
     """
 
@@ -60,6 +65,10 @@ class Instance:
     toll_budget: int = 0
     wind_direction: tuple[int, int] = (0, 0)
     wind_probability: float = 0.0
+    jammer_towers: tuple[tuple[int, int], ...] = ()
+    jammer_radius: int = 0
+    rival_jammer_radius: int = 0
+    jammer_shield_cost: int = 0
     overrides_applied: tuple[str, ...] = ()
 
     @property
@@ -122,6 +131,9 @@ def load_instance(
     start_override: tuple[int, int] | None = None,
     delivery_stops_override: list[tuple[int, int]] | None = None,
     check_instance_id: bool = True,
+    tolls_enabled: bool | None = None,
+    wind_enabled: bool | None = None,
+    third_twist_enabled: bool | None = None,
 ) -> Instance:
     """Generate our instance and apply any overrides.
 
@@ -186,16 +198,41 @@ def load_instance(
     grid = np.asarray(grid, dtype=np.int64)
     grid.flags.writeable = False
 
+    if tolls_enabled is not None and bool(tolls_enabled) != config.TOLLS_ENABLED:
+        overrides_applied.append("tolls_enabled")
+    if wind_enabled is not None and bool(wind_enabled) != config.WIND_ENABLED:
+        overrides_applied.append("wind_enabled")
+    if third_twist_enabled is not None and bool(third_twist_enabled) != config.THIRD_TWIST_ENABLED:
+        overrides_applied.append("third_twist_enabled")
+
+    stops_tuple = tuple(delivery_stops)
+    twists = generate_twists_for_grid(
+        grid=grid,
+        start=start,
+        delivery_stops=stops_tuple,
+        tolls_enabled=tolls_enabled,
+        wind_enabled=wind_enabled,
+        third_twist_enabled=third_twist_enabled,
+    )
+
     return Instance(
         instance_id=generated["instance_id"],
         grid=grid,
         terrain_cost=dict(generated["terrain_cost"]),
         obstacle_density=float(generated["obstacle_density"]),
         start=start,
-        delivery_stops=tuple(delivery_stops),
+        delivery_stops=stops_tuple,
         adversary=generated["adversary"],
         slip_probability=slip_probability,
         adversary_search_depth=int(generated["adversary_search_depth"]),
         assigned_twists=tuple(generated["twists"]),
+        toll_gates=twists.toll_gates,
+        toll_budget=twists.toll_budget,
+        wind_direction=twists.wind_direction,
+        wind_probability=twists.wind_probability,
+        jammer_towers=twists.jammer_towers,
+        jammer_radius=twists.jammer_radius,
+        rival_jammer_radius=twists.rival_jammer_radius,
+        jammer_shield_cost=twists.jammer_shield_cost,
         overrides_applied=tuple(overrides_applied),
     )

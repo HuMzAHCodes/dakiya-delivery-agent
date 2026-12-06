@@ -82,11 +82,97 @@ window.Dakiya3D = window.Dakiya3D || {};
       scene.add(windParticles);
     }
 
+    // 5. Signal Jammer Zones (3rd custom twist: pulsing violet tower domes + rival aura)
+    const jammerZones = [];
+    let rivalJammer = null;
+    const overlays = twists.custom_overlays || [];
+    if (twists.third_twist_enabled && overlays.length) {
+      const spireGeo = new THREE.CylinderGeometry(0.08, 0.14, 0.85, 14);
+      const spireMat = new THREE.MeshStandardMaterial({
+        color: 0x4c1d95,
+        roughness: 0.45,
+        metalness: 0.15,
+      });
+      const orbGeo = new THREE.SphereGeometry(0.16, 16, 12);
+      const orbMat = new THREE.MeshStandardMaterial({
+        color: 0xa78bfa,
+        emissive: 0x7c3aed,
+        emissiveIntensity: 0.75,
+        roughness: 0.25,
+      });
+
+      const buildPulseDome = (radius, colorHex, baseOpacity) => {
+        const group = new THREE.Group();
+        const domeGeo = new THREE.SphereGeometry(
+          radius + 0.35,
+          28,
+          16,
+          0,
+          Math.PI * 2,
+          0,
+          Math.PI * 0.5
+        );
+        const domeMat = new THREE.MeshBasicMaterial({
+          color: colorHex,
+          transparent: true,
+          opacity: baseOpacity,
+          depthWrite: false,
+          side: THREE.DoubleSide,
+        });
+        const dome = new THREE.Mesh(domeGeo, domeMat);
+        dome.position.y = 0.08;
+        group.add(dome);
+
+        const ringGeo = new THREE.RingGeometry(radius + 0.16, radius + 0.34, 42);
+        const ringMat = new THREE.MeshBasicMaterial({
+          color: colorHex,
+          transparent: true,
+          opacity: baseOpacity * 3.1,
+          side: THREE.DoubleSide,
+        });
+        const ring = new THREE.Mesh(ringGeo, ringMat);
+        ring.rotation.x = -Math.PI * 0.5;
+        ring.position.y = 0.14;
+        group.add(ring);
+
+        return { group, domeMat, ringMat, ring, baseOpacity };
+      };
+
+      overlays.forEach((ov, idx) => {
+        if (ov.type === "jammer_tower") {
+          const z = buildPulseDome(ov.radius || 2, 0x8b5cf6, 0.14);
+          z.group.position.copy(ns.gridToWorld(ov.row, ov.col, N, 0.1));
+
+          const spire = new THREE.Mesh(spireGeo, spireMat);
+          spire.position.y = 0.44;
+          spire.castShadow = true;
+          z.group.add(spire);
+
+          const orb = new THREE.Mesh(orbGeo, orbMat);
+          orb.position.y = 0.94;
+          z.group.add(orb);
+
+          scene.add(z.group);
+          jammerZones.push({ ...z, phase: idx * 0.8 });
+        } else if (ov.type === "rival_jammer") {
+          const rz = buildPulseDome(ov.radius || 3, 0xa855f7, 0.11);
+          const frames = sim.timeline || [];
+          if (frames.length && frames[0].rival) {
+            rz.group.position.copy(
+              ns.gridToWorld(frames[0].rival[0], frames[0].rival[1], N, 0.08)
+            );
+          }
+          scene.add(rz.group);
+          rivalJammer = rz;
+        }
+      });
+    }
+
     const dummy = new THREE.Object3D();
     let waveElapsed = 0;
 
     return {
-      update: function (dt, time) {
+      update: function (dt, time, entities) {
         if (wavePulse) {
           waveElapsed += dt;
           const idx = Math.floor(waveElapsed * 180);
@@ -119,6 +205,23 @@ window.Dakiya3D = window.Dakiya3D || {};
         }
         if (routeTube) {
           routeTube.material.emissiveIntensity = 0.55 + 0.25 * Math.sin(time * 2.5);
+        }
+        jammerZones.forEach((z) => {
+          const pulse = 0.5 + 0.5 * Math.sin(time * 2.6 + z.phase);
+          z.domeMat.opacity = z.baseOpacity * (0.72 + 0.55 * pulse);
+          z.ringMat.opacity = z.baseOpacity * (2.4 + 1.4 * pulse);
+          const s = 0.97 + 0.05 * pulse;
+          z.ring.scale.set(s, s, 1);
+        });
+        if (rivalJammer) {
+          if (entities && entities.rival) {
+            rivalJammer.group.position.copy(entities.rival.position);
+          }
+          const pulse = 0.5 + 0.5 * Math.sin(time * 3.4);
+          rivalJammer.domeMat.opacity = rivalJammer.baseOpacity * (0.75 + 0.55 * pulse);
+          rivalJammer.ringMat.opacity = rivalJammer.baseOpacity * (2.5 + 1.5 * pulse);
+          const s = 0.96 + 0.06 * pulse;
+          rivalJammer.ring.scale.set(s, s, 1);
         }
       },
     };

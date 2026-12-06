@@ -25,6 +25,12 @@ window.Dakiya3D = window.Dakiya3D || {};
         { label: `Ford · Wet (${tc.ford})`, color: "#0284c7" },
         { label: "Building", color: "#475569" },
       ];
+      if (payload.twists.tolls_enabled && payload.twists.toll_gates && payload.twists.toll_gates.length) {
+        items.push({ label: `Toll (Budget ${payload.twists.toll_budget})`, color: "#f59e0b" });
+      }
+      if (payload.twists.third_twist_enabled) {
+        items.push({ label: "Jammer Zone", color: "#8b5cf6" });
+      }
       legendEl.innerHTML = items
         .map(
           (item) =>
@@ -81,6 +87,10 @@ window.Dakiya3D = window.Dakiya3D || {};
       });
     });
 
+    const towerOverlays = (payload.twists.third_twist_enabled && payload.twists.custom_overlays)
+      ? payload.twists.custom_overlays.filter((ov) => ov.type === "jammer_tower")
+      : [];
+
     // Raycaster tile inspector
     const raycaster = new THREE.Raycaster();
     const pointer = new THREE.Vector2();
@@ -99,6 +109,15 @@ window.Dakiya3D = window.Dakiya3D || {};
         if (meta) {
           const costText = meta.blocked ? "Blocked" : `Cost ${meta.cost}`;
           const tollText = meta.toll > 0 ? `<br/>Toll Fee: ${meta.toll}` : "";
+          const inTowerZone = !meta.blocked && towerOverlays.some((ov) => {
+            const dr = meta.row - ov.row;
+            const dc = meta.col - ov.col;
+            return dr * dr + dc * dc <= ov.radius * ov.radius;
+          });
+          const jammerCost = payload.twists.jammer_shield_cost || 2;
+          const jammerText = inTowerZone
+            ? `<br/><span class="meta-warn">Jammer Zone (+${jammerCost} cost, 2x slip)</span>`
+            : "";
           const isSlick = meta.terrain === "mud" || meta.terrain === "ford";
           const riskLine = meta.blocked
             ? `<span class="meta-muted">Impassable Building</span>`
@@ -107,7 +126,7 @@ window.Dakiya3D = window.Dakiya3D || {};
               : `<span class="meta-muted">Standard Traction (Slip ${payload.instance.slip_probability.toFixed(2)})</span>`;
           inspector.innerHTML =
             `<b>Cell (${meta.row}, ${meta.col})</b> &bull; ${meta.terrain.toUpperCase()} (${costText})<br/>` +
-            `${riskLine}${tollText}`;
+            `${riskLine}${tollText}${jammerText}`;
           inspector.style.left = `${event.clientX - rect.left}px`;
           inspector.style.top = `${event.clientY - rect.top}px`;
           inspector.classList.remove("hidden");
