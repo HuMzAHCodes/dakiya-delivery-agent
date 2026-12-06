@@ -9,23 +9,23 @@ window.Dakiya3D = window.Dakiya3D || {};
     const sim = payload.simulation;
     const twists = payload.twists;
 
-    // 1. Search Frontier Wave (InstancedMesh over expanded_order)
+    // 1. Search Frontier Wave (Crisp hollow border frame so terrain colors stay vibrant)
     let waveMesh = null;
     const expanded = search.expanded_order || [];
     if (search.show_wave && expanded.length) {
-      const geo = new THREE.PlaneGeometry(0.86, 0.86);
+      const geo = new THREE.RingGeometry(0.42, 0.58, 4);
       const mat = new THREE.MeshBasicMaterial({
         color: 0x0284c7,
         transparent: true,
-        opacity: 0.34,
+        opacity: 0.68,
         side: THREE.DoubleSide,
       });
       waveMesh = new THREE.InstancedMesh(geo, mat, expanded.length);
       const dummy = new THREE.Object3D();
       expanded.forEach(([r, c], idx) => {
-        const p = ns.gridToWorld(r, c, N, 0.14);
+        const p = ns.gridToWorld(r, c, N, 0.16);
         dummy.position.copy(p);
-        dummy.rotation.x = -Math.PI * 0.5;
+        dummy.rotation.set(-Math.PI * 0.5, 0, Math.PI * 0.25);
         dummy.scale.set(1, 1, 1);
         dummy.updateMatrix();
         waveMesh.setMatrixAt(idx, dummy.matrix);
@@ -41,12 +41,12 @@ window.Dakiya3D = window.Dakiya3D || {};
     if (path.length >= 2) {
       const points = path.map(([r, c]) => ns.gridToWorld(r, c, N, 0.24));
       const curve = new THREE.CatmullRomCurve3(points, false, "catmullrom", 0.18);
-      const tubeGeo = new THREE.TubeGeometry(curve, Math.min(path.length * 4, 480), 0.105, 10, false);
+      const tubeGeo = new THREE.TubeGeometry(curve, Math.min(path.length * 4, 480), 0.115, 10, false);
       const tubeMat = new THREE.MeshStandardMaterial({
-        color: 0x0ea5e9,
-        emissive: 0x0284c7,
-        emissiveIntensity: 0.55,
-        roughness: 0.25,
+        color: 0x2563eb,
+        emissive: 0x1d4ed8,
+        emissiveIntensity: 0.45,
+        roughness: 0.3,
       });
       routeTube = new THREE.Mesh(tubeGeo, tubeMat);
       scene.add(routeTube);

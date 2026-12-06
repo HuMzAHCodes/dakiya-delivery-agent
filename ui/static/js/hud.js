@@ -19,11 +19,11 @@ window.Dakiya3D = window.Dakiya3D || {};
     if (legendEl) {
       const tc = payload.instance.terrain_cost;
       const items = [
-        { label: `Road (${tc.road})`, color: "#334155" },
-        { label: `Grass (${tc.grass})`, color: "#5fa037" },
-        { label: `Mud · Slick (${tc.mud})`, color: "#92400e" },
-        { label: `Ford · Wet (${tc.ford})`, color: "#0ea5e9" },
-        { label: "Building", color: "#cbd5e1" },
+        { label: `Road (${tc.road})`, color: "#2b3544" },
+        { label: `Grass (${tc.grass})`, color: "#16a34a" },
+        { label: `Mud · Slick (${tc.mud})`, color: "#78350f" },
+        { label: `Ford · Wet (${tc.ford})`, color: "#0284c7" },
+        { label: "Building", color: "#909090" },
       ];
       legendEl.innerHTML = items
         .map(

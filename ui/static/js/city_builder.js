@@ -28,17 +28,17 @@ window.Dakiya3D = window.Dakiya3D || {};
 
   function createRoadTexture() {
     return makeCanvasTexture((ctx, w, h) => {
-      // Asphalt surface
-      ctx.fillStyle = "#334155";
+      // Crisp dark asphalt road
+      ctx.fillStyle = "#2b3544";
       ctx.fillRect(0, 0, w, h);
 
-      // Sidewalk / curb trim around edge
-      ctx.strokeStyle = "#94a3b8";
-      ctx.lineWidth = 8;
-      ctx.strokeRect(4, 4, w - 8, h - 8);
+      // Clean curb trim around tile edge
+      ctx.strokeStyle = "#cbd5e1";
+      ctx.lineWidth = 6;
+      ctx.strokeRect(3, 3, w - 6, h - 6);
 
-      // Subtle dashed lane divider crosshairs
-      ctx.strokeStyle = "rgba(248, 250, 252, 0.55)";
+      // Bright dashed lane markings
+      ctx.strokeStyle = "rgba(255, 255, 255, 0.72)";
       ctx.lineWidth = 4;
       ctx.setLineDash([12, 12]);
       ctx.beginPath();
@@ -52,18 +52,19 @@ window.Dakiya3D = window.Dakiya3D || {};
 
   function createGrassTexture() {
     return makeCanvasTexture((ctx, w, h) => {
-      ctx.fillStyle = "#5fa037";
+      // Vivid rich emerald-meadow green
+      ctx.fillStyle = "#16a34a";
       ctx.fillRect(0, 0, w, h);
 
-      // Subtle meadow texture variation
-      for (let i = 0; i < 48; i++) {
-        const x = ((i * 37) % (w - 16)) + 8;
-        const y = ((i * 73) % (h - 16)) + 8;
-        ctx.fillStyle = i % 2 === 0 ? "rgba(132, 204, 22, 0.35)" : "rgba(63, 98, 18, 0.22)";
-        ctx.fillRect(x, y, 8, 8);
+      // Crisp natural turf variation
+      for (let i = 0; i < 42; i++) {
+        const x = ((i * 37) % (w - 18)) + 9;
+        const y = ((i * 73) % (h - 18)) + 9;
+        ctx.fillStyle = i % 2 === 0 ? "#22c55e" : "#15803d";
+        ctx.fillRect(x, y, 10, 10);
       }
 
-      ctx.strokeStyle = "rgba(236, 253, 245, 0.28)";
+      ctx.strokeStyle = "#14532d";
       ctx.lineWidth = 4;
       ctx.strokeRect(2, 2, w - 4, h - 4);
     });
@@ -71,35 +72,35 @@ window.Dakiya3D = window.Dakiya3D || {};
 
   function createMudSlickTexture() {
     return makeCanvasTexture((ctx, w, h) => {
-      // Rich wet silt base
-      ctx.fillStyle = "#854d0e";
+      // Rich earthy mud base
+      ctx.fillStyle = "#78350f";
       ctx.fillRect(0, 0, w, h);
 
-      // Glossy wet mud puddles
-      ctx.fillStyle = "rgba(69, 26, 3, 0.55)";
+      // Glossy wet mud puddle
+      ctx.fillStyle = "#451a03";
       ctx.beginPath();
-      ctx.ellipse(w * 0.48, h * 0.52, 30, 18, 0.35, 0, Math.PI * 2);
+      ctx.ellipse(w * 0.5, h * 0.5, 32, 20, 0.35, 0, Math.PI * 2);
       ctx.fill();
-      ctx.fillStyle = "rgba(253, 224, 71, 0.22)";
+      ctx.fillStyle = "rgba(253, 224, 71, 0.35)";
       ctx.beginPath();
-      ctx.ellipse(w * 0.42, h * 0.46, 14, 7, 0.35, 0, Math.PI * 2);
+      ctx.ellipse(w * 0.43, h * 0.44, 13, 6, 0.35, 0, Math.PI * 2);
       ctx.fill();
 
-      // Caution amber corner chevrons signaling slippery/high-cost mud
+      // Bright amber warning chevrons signaling slick/high-cost mud
       ctx.strokeStyle = "#f59e0b";
-      ctx.lineWidth = 7;
+      ctx.lineWidth = 8;
       ctx.beginPath();
-      ctx.moveTo(6, 26);
-      ctx.lineTo(26, 6);
-      ctx.moveTo(w - 26, h - 6);
-      ctx.lineTo(w - 6, h - 26);
-      ctx.moveTo(w - 26, 6);
-      ctx.lineTo(w - 6, 26);
-      ctx.moveTo(6, h - 26);
-      ctx.lineTo(26, h - 6);
+      ctx.moveTo(6, 28);
+      ctx.lineTo(28, 6);
+      ctx.moveTo(w - 28, h - 6);
+      ctx.lineTo(w - 6, h - 28);
+      ctx.moveTo(w - 28, 6);
+      ctx.lineTo(w - 6, 28);
+      ctx.moveTo(6, h - 28);
+      ctx.lineTo(28, h - 6);
       ctx.stroke();
 
-      ctx.strokeStyle = "rgba(245, 158, 11, 0.6)";
+      ctx.strokeStyle = "#d97706";
       ctx.lineWidth = 4;
       ctx.strokeRect(2, 2, w - 4, h - 4);
     });
@@ -107,15 +108,15 @@ window.Dakiya3D = window.Dakiya3D || {};
 
   function createFordWaterTexture() {
     return makeCanvasTexture((ctx, w, h) => {
-      // Clear shallow sky-blue crossing
-      ctx.fillStyle = "#0ea5e9";
+      // Vivid bright sky-blue water crossing
+      ctx.fillStyle = "#0284c7";
       ctx.fillRect(0, 0, w, h);
 
-      // White current / ripple lines to make wet slippery crossing obvious
-      ctx.strokeStyle = "rgba(240, 249, 255, 0.72)";
+      // Crisp white ripple lines
+      ctx.strokeStyle = "rgba(255, 255, 255, 0.85)";
       ctx.lineWidth = 4;
       ctx.lineCap = "round";
-      [0.28, 0.52, 0.76].forEach((rowFrac, idx) => {
+      [0.26, 0.5, 0.74].forEach((rowFrac, idx) => {
         const y = h * rowFrac;
         const shift = idx % 2 === 0 ? 0 : 12;
         ctx.beginPath();
@@ -125,7 +126,7 @@ window.Dakiya3D = window.Dakiya3D || {};
         ctx.stroke();
       });
 
-      ctx.strokeStyle = "rgba(224, 242, 254, 0.55)";
+      ctx.strokeStyle = "#38bdf8";
       ctx.lineWidth = 4;
       ctx.strokeRect(2, 2, w - 4, h - 4);
     });
@@ -133,18 +134,19 @@ window.Dakiya3D = window.Dakiya3D || {};
 
   function createBuildingFacadeTexture() {
     return makeCanvasTexture((ctx, w, h) => {
-      ctx.fillStyle = "#e2e8f0";
+      // Exact #909090 architectural grey base
+      ctx.fillStyle = "#909090";
       ctx.fillRect(0, 0, w, h);
 
-      // Architectural concrete floor bands & windows
-      ctx.fillStyle = "#94a3b8";
+      // Subtle window grid recessed into #909090 facade
+      ctx.fillStyle = "#5c6470";
       for (let row = 16; row < h - 16; row += 24) {
         for (let col = 16; col < w - 16; col += 24) {
           ctx.fillRect(col, row, 14, 12);
         }
       }
 
-      ctx.strokeStyle = "#cbd5e1";
+      ctx.strokeStyle = "#787878";
       ctx.lineWidth = 6;
       ctx.strokeRect(3, 3, w - 6, h - 6);
     });
@@ -299,15 +301,15 @@ window.Dakiya3D = window.Dakiya3D || {};
       cityGroup.add(treeMesh);
     }
 
-    // Blocked cells -> Crisp architectural daylight towers + rooftop trim
+    // Blocked cells -> #909090 architectural towers + rooftop trim
     const blockedCells = buckets["-1"];
     if (blockedCells.length) {
       const bGeo = new THREE.BoxGeometry(0.86, 1.0, 0.86);
       const bMat = new THREE.MeshStandardMaterial({
         map: createBuildingFacadeTexture(),
         color: 0xffffff,
-        roughness: 0.55,
-        metalness: 0.12,
+        roughness: 0.65,
+        metalness: 0.08,
       });
       const bMesh = new THREE.InstancedMesh(bGeo, bMat, blockedCells.length);
       bMesh.castShadow = true;
@@ -316,9 +318,9 @@ window.Dakiya3D = window.Dakiya3D || {};
 
       const capGeo = new THREE.BoxGeometry(0.90, 0.08, 0.90);
       const capMat = new THREE.MeshStandardMaterial({
-        color: 0x64748b,
-        roughness: 0.5,
-        metalness: 0.2,
+        color: 0x707070,
+        roughness: 0.55,
+        metalness: 0.15,
       });
       const capMesh = new THREE.InstancedMesh(capGeo, capMat, blockedCells.length);
       capMesh.castShadow = true;
@@ -337,8 +339,8 @@ window.Dakiya3D = window.Dakiya3D || {};
         dummy.updateMatrix();
         capMesh.setMatrixAt(idx, dummy.matrix);
 
-        const shade = 0.88 + hashCell(c, r) * 0.12;
-        color.setRGB(shade * 0.96, shade * 0.98, shade);
+        const shade = 0.94 + hashCell(c, r) * 0.08;
+        color.setRGB(shade, shade, shade);
         bMesh.setColorAt(idx, color);
 
         cellMeta.set(`${r},${c}`, {
