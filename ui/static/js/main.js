@@ -12,15 +12,15 @@
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.outputEncoding = THREE.sRGBEncoding;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.05;
+  renderer.toneMappingExposure = 0.90;
 
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color(0xf2f5fa);
-  scene.fog = new THREE.FogExp2(0xf2f5fa, 0.0042);
+  scene.background = new THREE.Color(0xe2e8f0);
+  // Minimal fog only far past the diorama so top-down & iso tiles stay crisp and saturated
+  scene.fog = new THREE.FogExp2(0xe2e8f0, 0.0012);
 
   const N = payload.instance.grid_size;
-  // Narrow 26-deg lens delivers soft architectural isometric framing while preserving smooth orbit/chase.
-  const camera = new THREE.PerspectiveCamera(26, 16 / 9, 0.5, 400);
+  const camera = new THREE.PerspectiveCamera(26, 16 / 9, 0.5, 420);
   camera.position.set(N * 1.15, N * 1.12, N * 1.15);
 
   const controls = new THREE.OrbitControls(camera, canvas);
@@ -30,11 +30,11 @@
   controls.minDistance = 12;
   controls.maxDistance = N * 3.8;
 
-  // Soft studio claymorphism lighting (sky dome + warm key sun + pastel sky bounce)
-  const hemiLight = new THREE.HemisphereLight(0xffffff, 0xdbe4f0, 1.15);
+  // Balanced studio daylight so textures retain rich color saturation and crisp shadow relief
+  const hemiLight = new THREE.HemisphereLight(0xffffff, 0x94a3b8, 0.74);
   scene.add(hemiLight);
 
-  const dirLight = new THREE.DirectionalLight(0xfffaf0, 1.05);
+  const dirLight = new THREE.DirectionalLight(0xfffaf2, 0.98);
   dirLight.position.set(N * 0.65, N * 1.25, N * 0.42);
   dirLight.castShadow = true;
   dirLight.shadow.mapSize.width = 2048;
@@ -47,13 +47,9 @@
   dirLight.shadow.camera.bottom = -half;
   scene.add(dirLight);
 
-  const fillLight = new THREE.DirectionalLight(0xe0f2fe, 0.48);
+  const fillLight = new THREE.DirectionalLight(0xe0f2fe, 0.24);
   fillLight.position.set(-N * 0.6, N * 0.7, -N * 0.5);
   scene.add(fillLight);
-
-  const rimLight = new THREE.DirectionalLight(0xffe4e6, 0.24);
-  rimLight.position.set(N * 0.2, N * 0.45, -N * 0.85);
-  scene.add(rimLight);
 
   const city = ns.buildCity(scene, payload);
   const entities = ns.createEntities(scene, payload);

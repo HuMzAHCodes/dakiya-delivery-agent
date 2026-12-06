@@ -9,15 +9,30 @@ window.Dakiya3D = window.Dakiya3D || {};
     const sim = payload.simulation;
     const twists = payload.twists;
 
-    // 1. Search Frontier Wave (InstancedMesh over expanded_order)
+    // 1. Hollow Search Frontier Frame (keeps terrain tile colors 100% crisp underneath)
     let waveMesh = null;
     const expanded = search.expanded_order || [];
     if (search.show_wave && expanded.length) {
-      const geo = new THREE.PlaneGeometry(0.76, 0.76);
+      const outer = new THREE.Shape();
+      outer.moveTo(-0.44, -0.44);
+      outer.lineTo(0.44, -0.44);
+      outer.lineTo(0.44, 0.44);
+      outer.lineTo(-0.44, 0.44);
+      outer.closePath();
+
+      const hole = new THREE.Path();
+      hole.moveTo(-0.32, -0.32);
+      hole.lineTo(-0.32, 0.32);
+      hole.lineTo(0.32, 0.32);
+      hole.lineTo(0.32, -0.32);
+      hole.closePath();
+      outer.holes.push(hole);
+
+      const geo = new THREE.ShapeGeometry(outer);
       const mat = new THREE.MeshBasicMaterial({
-        color: 0x0284c7,
+        color: 0x0ea5e9,
         transparent: true,
-        opacity: 0.34,
+        opacity: 0.72,
         side: THREE.DoubleSide,
       });
       waveMesh = new THREE.InstancedMesh(geo, mat, expanded.length);
@@ -35,20 +50,21 @@ window.Dakiya3D = window.Dakiya3D || {};
       scene.add(waveMesh);
     }
 
-    // 2. Planned Route 3D Ribbon (TubeGeometry)
+    // 2. Planned Route 3D Ribbon (high-contrast bright orange-coral tube with subtle glow)
     let routeTube = null;
     const path = search.planned_path || [];
     if (path.length >= 2) {
-      const points = path.map(([r, c]) => ns.gridToWorld(r, c, N, 0.29));
+      const points = path.map(([r, c]) => ns.gridToWorld(r, c, N, 0.30));
       const curve = new THREE.CatmullRomCurve3(points, false, "catmullrom", 0.18);
-      const tubeGeo = new THREE.TubeGeometry(curve, Math.min(path.length * 4, 480), 0.105, 10, false);
+      const tubeGeo = new THREE.TubeGeometry(curve, Math.min(path.length * 4, 480), 0.125, 10, false);
       const tubeMat = new THREE.MeshStandardMaterial({
-        color: 0x0ea5e9,
-        emissive: 0x0284c7,
-        emissiveIntensity: 0.55,
-        roughness: 0.25,
+        color: 0xf97316,
+        emissive: 0xea580c,
+        emissiveIntensity: 0.45,
+        roughness: 0.32,
       });
       routeTube = new THREE.Mesh(tubeGeo, tubeMat);
+      routeTube.castShadow = true;
       scene.add(routeTube);
     }
 

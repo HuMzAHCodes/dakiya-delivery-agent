@@ -80,17 +80,17 @@ window.Dakiya3D = window.Dakiya3D || {};
 
   function createClayRoadTexture() {
     return makeCanvasTexture((ctx, w, h) => {
-      // Soft matte-slate polymer clay asphalt
-      ctx.fillStyle = "#526074";
+      // Deep crisp asphalt slate for high contrast against buildings & light backdrop
+      ctx.fillStyle = "#273244";
       ctx.fillRect(0, 0, w, h);
 
-      // Subtle pastel sidewalk curb ring
-      ctx.strokeStyle = "#cbd5e1";
-      ctx.lineWidth = 8;
+      // Subtle sidewalk curb ring
+      ctx.strokeStyle = "#64748b";
+      ctx.lineWidth = 7;
       ctx.strokeRect(4, 4, w - 8, h - 8);
 
-      // Cream dashed center crosshairs
-      ctx.strokeStyle = "rgba(248, 250, 252, 0.72)";
+      // Crisp cream dashed road centerlines
+      ctx.strokeStyle = "rgba(248, 250, 252, 0.85)";
       ctx.lineWidth = 5;
       ctx.lineCap = "round";
       ctx.setLineDash([12, 14]);
@@ -105,14 +105,15 @@ window.Dakiya3D = window.Dakiya3D || {};
 
   function createClayGrassTexture() {
     return makeCanvasTexture((ctx, w, h) => {
-      ctx.fillStyle = "#76c47c";
+      // Rich botanical park green
+      ctx.fillStyle = "#2e8b57";
       ctx.fillRect(0, 0, w, h);
 
-      // Soft sculpted meadow speckles
+      // Tactile meadow dots
       for (let i = 0; i < 36; i++) {
         const x = ((i * 41) % (w - 22)) + 11;
         const y = ((i * 67) % (h - 22)) + 11;
-        ctx.fillStyle = i % 2 === 0 ? "rgba(167, 243, 208, 0.42)" : "rgba(52, 168, 83, 0.22)";
+        ctx.fillStyle = i % 2 === 0 ? "rgba(134, 239, 172, 0.36)" : "rgba(20, 83, 45, 0.28)";
         ctx.beginPath();
         ctx.arc(x, y, 5, 0, Math.PI * 2);
         ctx.fill();
@@ -122,45 +123,45 @@ window.Dakiya3D = window.Dakiya3D || {};
 
   function createClayMudTexture() {
     return makeCanvasTexture((ctx, w, h) => {
-      // Warm clay-terracotta silt base
-      ctx.fillStyle = "#b96d35";
+      // Deep rich terracotta-mahogany mud
+      ctx.fillStyle = "#7c2d12";
       ctx.fillRect(0, 0, w, h);
 
-      // Glossy wet puddle patch
-      ctx.fillStyle = "rgba(113, 63, 18, 0.52)";
+      // Glossy dark puddle + specular glint
+      ctx.fillStyle = "rgba(67, 20, 7, 0.65)";
       ctx.beginPath();
       ctx.ellipse(w * 0.5, h * 0.52, 32, 20, 0.3, 0, Math.PI * 2);
       ctx.fill();
-      ctx.fillStyle = "rgba(254, 240, 138, 0.28)";
+      ctx.fillStyle = "rgba(253, 224, 71, 0.35)";
       ctx.beginPath();
       ctx.ellipse(w * 0.43, h * 0.45, 13, 6, 0.3, 0, Math.PI * 2);
       ctx.fill();
 
-      // Tactile amber caution chevrons at corners
-      ctx.strokeStyle = "#fbbf24";
-      ctx.lineWidth = 7;
+      // Bold amber warning chevrons signaling slick/heavy mud
+      ctx.strokeStyle = "#f59e0b";
+      ctx.lineWidth = 8;
       ctx.lineCap = "round";
       ctx.beginPath();
-      ctx.moveTo(12, 28);
-      ctx.lineTo(28, 12);
-      ctx.moveTo(w - 28, h - 12);
-      ctx.lineTo(w - 12, h - 28);
-      ctx.moveTo(w - 28, 12);
-      ctx.lineTo(w - 12, 28);
-      ctx.moveTo(12, h - 28);
-      ctx.lineTo(28, h - 12);
+      ctx.moveTo(12, 30);
+      ctx.lineTo(30, 12);
+      ctx.moveTo(w - 30, h - 12);
+      ctx.lineTo(w - 12, h - 30);
+      ctx.moveTo(w - 30, 12);
+      ctx.lineTo(w - 12, 30);
+      ctx.moveTo(12, h - 30);
+      ctx.lineTo(30, h - 12);
       ctx.stroke();
     });
   }
 
   function createClayFordTexture() {
     return makeCanvasTexture((ctx, w, h) => {
-      // Soft aqua-sky clay gel basin
-      ctx.fillStyle = "#38bdf8";
+      // Vivid deep cerulean-cobalt shallow crossing
+      ctx.fillStyle = "#0284c7";
       ctx.fillRect(0, 0, w, h);
 
-      // Crisp rounded white foam wave ripples
-      ctx.strokeStyle = "rgba(255, 255, 255, 0.78)";
+      // Bright crisp white water ripple crests
+      ctx.strokeStyle = "rgba(255, 255, 255, 0.88)";
       ctx.lineWidth = 5;
       ctx.lineCap = "round";
       [0.3, 0.54, 0.76].forEach((rowFrac, idx) => {
@@ -177,17 +178,20 @@ window.Dakiya3D = window.Dakiya3D || {};
 
   function createClayBuildingTexture() {
     return makeCanvasTexture((ctx, w, h) => {
-      // Warm soft ceramic/clay white
-      ctx.fillStyle = "#f8fafc";
+      // Crisp cool-ivory architectural wall with high-contrast slate windows
+      ctx.fillStyle = "#f1f5f9";
       ctx.fillRect(0, 0, w, h);
 
-      // Soft pastel rounded-corner window motif on side walls
-      ctx.fillStyle = "#cbd5e1";
+      ctx.fillStyle = "#64748b";
       for (let row = 18; row < h - 18; row += 24) {
         for (let col = 18; col < w - 18; col += 24) {
           ctx.fillRect(col, row, 13, 11);
         }
       }
+
+      ctx.strokeStyle = "#cbd5e1";
+      ctx.lineWidth = 6;
+      ctx.strokeRect(3, 3, w - 6, h - 6);
     });
   }
 
@@ -200,26 +204,26 @@ window.Dakiya3D = window.Dakiya3D || {};
     const cityGroup = new THREE.Group();
     scene.add(cityGroup);
 
-    // Rounded pillowy clay board-game plinth under the 33x33 diorama
-    const plinthGeo = ns.createClayBlockGeo(N + 1.8, 0.95, N + 1.8, 1.1, 0.16);
+    // Deep dark-slate architectural board plinth & dark outer tray for high contrast on light canvas
+    const plinthGeo = ns.createClayBlockGeo(N + 1.6, 0.95, N + 1.6, 0.9, 0.14);
     const plinthMat = new THREE.MeshStandardMaterial({
-      color: 0xe6ecf5,
-      roughness: 0.78,
-      metalness: 0.02,
+      color: 0x334155,
+      roughness: 0.72,
+      metalness: 0.08,
     });
     const plinth = new THREE.Mesh(plinthGeo, plinthMat);
     plinth.position.y = -0.56;
     plinth.receiveShadow = true;
     cityGroup.add(plinth);
 
-    const rimGeo = ns.createClayBlockGeo(N + 2.2, 0.28, N + 2.2, 1.25, 0.08);
+    const rimGeo = ns.createClayBlockGeo(N + 2.2, 0.32, N + 2.2, 1.15, 0.08);
     const rimMat = new THREE.MeshStandardMaterial({
-      color: 0xd2dce8,
-      roughness: 0.72,
-      metalness: 0.04,
+      color: 0x0f172a,
+      roughness: 0.58,
+      metalness: 0.14,
     });
     const rim = new THREE.Mesh(rimGeo, rimMat);
-    rim.position.y = -0.94;
+    rim.position.y = -0.92;
     rim.receiveShadow = true;
     cityGroup.add(rim);
 
@@ -335,8 +339,8 @@ window.Dakiya3D = window.Dakiya3D || {};
 
       const crownGeo = new THREE.SphereGeometry(0.20, 14, 12);
       const crownMat = new THREE.MeshStandardMaterial({
-        color: 0x34a853,
-        roughness: 0.75,
+        color: 0x166534,
+        roughness: 0.72,
         metalness: 0.02,
       });
       const crownMesh = new THREE.InstancedMesh(crownGeo, crownMat, treeCells.length);
@@ -379,11 +383,11 @@ window.Dakiya3D = window.Dakiya3D || {};
       bMesh.receiveShadow = true;
       bMesh.userData = { terrainKey: -1, cells: blockedCells };
 
-      const capGeo = ns.createClayBlockGeo(0.76, 0.14, 0.76, 0.18, 0.045);
+      const capGeo = ns.createClayBlockGeo(0.76, 0.14, 0.76, 0.16, 0.045);
       const capMat = new THREE.MeshStandardMaterial({
-        color: 0xcbd5e1,
-        roughness: 0.68,
-        metalness: 0.05,
+        color: 0x475569,
+        roughness: 0.58,
+        metalness: 0.12,
       });
       const capMesh = new THREE.InstancedMesh(capGeo, capMat, blockedCells.length);
       capMesh.castShadow = true;
