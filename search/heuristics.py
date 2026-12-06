@@ -178,6 +178,28 @@ def h_dakiya(state: DeliveryState, problem: DeliverySearchProblem) -> int:
     return (nearest_dist + mst_steps) * meta.min_step_cost + entry_bonus
 
 
+def h_dakiya_no_entry_cost(state: DeliveryState, problem: DeliverySearchProblem) -> int:
+    """Ablation variant of ``h_dakiya`` without stop terrain/toll/jammer entry bonuses.
+
+    Retains ``min_step_cost * (min_{u in U} d1(pos, u) + MST(U))`` so it remains
+    admissible and consistent while isolating the exact speedup contributed by
+    the stop-entry lower bound in Part E's ablation study.
+    """
+    meta = _get_meta(problem)
+    if state.delivered_mask == meta.all_stops_mask:
+        return 0
+    remaining = _undelivered_indices(state.delivered_mask, len(meta.stops))
+    if not remaining:
+        return 0
+
+    pos = (state.row, state.col)
+    nearest_dist = min(abs(pos[0] - meta.stops[idx][0]) + abs(pos[1] - meta.stops[idx][1]) for idx in remaining)
+    mst_steps = meta.mst_by_mask.get(state.delivered_mask)
+    if mst_steps is None:
+        mst_steps = _prim_mst_manhattan([meta.stops[idx] for idx in remaining])
+    return (nearest_dist + mst_steps) * meta.min_step_cost
+
+
 HEURISTICS: dict[str, HeuristicFn] = {
     "h_dakiya": h_dakiya,
     "h_farthest": h_farthest,

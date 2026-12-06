@@ -580,3 +580,66 @@ Each statement follows:
 - *Benchmarked `gemini-3.1-flash-lite` across a `20`-prompt, `4`-tier autonomous dispatch suite (`Direct Planner` vs `Raw LLM` vs `Validated LLM`), raising strict safety/constraint compliance by **`+20.0` percentage points (`75.0% -> 95.0%`)** and reducing execution crashes from **`4` to `0` (`-100%`)** via Pydantic v2 + topological pre-execution gating.*
 - *Resolved OpenAPI `prefixItems` schema rejections (`400 INVALID_ARGUMENT` on Google GenAI) and built a replayable `RecordedTurnLLM` evaluation harness (`llm_agent/recorded_traces.json`) with incremental checkpointing and `503`/`429` backoff, enabling deterministic offline re-validation of genuine Gemini tool calls against live Part B/C solvers (`75/75` `pytest` pass).*
 - *Accelerated Tab 3 Streamlit cold boot below `AppTest`'s `30s` cap (`8/8` passing in `45.37s`) by pairing stamped CSV fast-loading with cached single-request SRA trace replay (`replay_single_recorded_request`), one-click 3D viewport handoff, and exported Lab-3 Sense-Reason-Act transcripts (`R03`, `R14`, `R18`).*
+
+---
+
+# Part XI — Sprint 11: 30-Scenario Benchmark, Heuristic Ablation, Stress Analysis & `run_all.py` (`part-e/experiments-run-all`)
+
+## 36. Architectural & Engineering Decisions
+
+### 36.1 30-Scenario Scientific Benchmark, Student-t / Wilson 95% CIs & Ablation Heuristic (`search/heuristics.py`, `experiments/exp_part_e.py`)
+* **Ablated Heuristic Variant (`h_dakiya_no_entry_cost`):** Added `h_dakiya_no_entry_cost(state, problem)` to `search/heuristics.py` (exported in `search/__init__.py` without altering `HEURISTICS` keys), retaining `min_step_cost * (min_{u in U} d1(pos, u) + MST(U))` while stripping the `(terrain(u) - min_step_cost) + toll(u) + jammer(u)` stop-entry bonus. Verified empirically admissible (`0 <= h_dakiya_no_entry_cost <= h_dakiya`) and consistent across `1,500` explored states on official `de0537b9`.
+* **Seeded Scenario Generation with $O(V)$ Flood-Fill Pre-Check:** `generate_seeded_scenarios()` samples `30` distinct `(start, 2-stop)` scenarios from `config.seed_for("experiments")` on `de0537b9` (preserving active `config.py` overrides such as `SLIP_PROBABILITY_OVERRIDE`). Adding an $O(V)$ BFS grid-reachability pre-check (`_all_stops_reachable`) before invoking `A*` eliminated wasted `A*` searches on isolated blocked pockets, cutting scenario generation from `40.5s` to `< 12s`.
+* **Exact Small-Sample Statistical Intervals:** Implemented `compute_mean_ci95()` using exact two-sided `95%` Student-$t$ critical values (`_T_CRIT_95`, e.g., $t_{0.975, 29} = 2.0452$ for $N=30$) alongside `_wilson_ci95()` score intervals for success/completion proportions.
+
+### 36.2 Stress/Failure Analysis & Runtime Optimization (`experiments/exp_part_e.py`, `run_all.py`)
+* **Bounded Replanner Optimization (`planner_fn`):** Profiling initial 30-scenario runs revealed that `StochasticSimulator`'s default replanner (`max_expansions=100_000`) spent `> 150s` exhausting unsolvable/budget-depleted states during high-slip (`0.50`) stress rollouts. Passing an explicit bounded `planner_fn` (`max_expansions=3_500`, `max_steps=75`, `enable_rival=False` on `15` seeded scenarios) alongside `max_expansions=10_000` in planner/ablation comparisons and reusing `scen["optimal_result"]` for `A* + h_dakiya` brought total `run_all.py` wall-clock runtime down to **`278.42s`** (`4m 38s`, satisfying the `< 5 min` Viva live-modification requirement).
+* **Single-Command Orchestrator (`run_all.py`):** Sequentially executes Parts A → B → C → D → E with per-part `time.perf_counter()` timers, `--live-llm` / `--num-scenarios` / `--num-games` / `--output-dir` CLI flags, and outputs stamped `outputs/run_all_summary.csv`, `outputs/run_all_summary.md`, and `outputs/run_all_manifest.json`.
+
+### 36.3 Tab 4 Reproducibility Dashboard & Live Viva Snapshot (`ui/app.py`)
+* **Stamped Output Browser + Live Viva Check:** Upgraded Tab 4 (`Metrics & Reproducibility`) with `_load_part_e_outputs()` (rendering `run_all.py` timing/manifest KPIs, Part E's 95% CI planner comparison, heuristic ablation table, stress/failure table, `outputs/part_e/*.png`, and an expander of Parts A–D charts) plus an interactive **"Run Viva Snapshot"** button (`_run_viva_snapshot`) that executes `A* (h_dakiya)` + `10` seeded `StochasticSimulator` rollouts live against current `config.py` / sidebar parameters.
+
+---
+
+## 37. Quantified Outcomes & Explicit Scope (Sprint 11)
+
+### 37.1 30-Scenario Planner Benchmark (`outputs/part_e/part_e_30_scenarios_summary.csv`)
+| Planner (`max_expansions=10,000` cap) | Scenarios | Success Rate (`95%` Wilson CI) | Mean Cost (`± 95%` CI) | Mean Optimality Gap | Mean Nodes Expanded (`± 95%` CI) | Mean Runtime (`ms`) | Mean Heap (`KiB`) |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **`A* (h_dakiya)`** | 30 | **100.0%** `[88.7, 100.0]` | `87.43 ± 11.59` | **0.00%** | `3235.7 ± 1210.7` | `384.08 ± 143.35` | `633.9` |
+| **`UCS`** | 30 | `60.0%` `[42.3, 75.4]` | `69.78 ± 10.31` *(18 solved)* | `0.00%` | `6775.4 ± 1231.5` | `540.87 ± 100.10` | `966.5` |
+| **`Greedy Best-First`** | 30 | `100.0%` `[88.7, 100.0]` | `111.53 ± 15.90` | **`26.91% ± 5.71%`** | `58.0 ± 9.7` | `6.62 ± 1.00` | `23.5` |
+| **`Weighted A* (w=1.5)`** | 30 | `100.0%` `[88.7, 100.0]` | `87.43 ± 11.59` | **0.00%** | **`1554.1 ± 675.3`** | `185.21 ± 78.60` | `314.9` |
+
+### 37.2 Heuristic Ablation Across 30 Scenarios (`outputs/part_e/part_e_ablation_summary.csv`)
+| Ablation Variant (`A*`) | Scenarios | Mean Nodes Expanded (`± 95%` CI) | Mean Generated | Mean Runtime (`ms`) | Node Reduction vs `h_manhattan` |
+| :--- | :---: | :---: | :---: | :---: | :---: |
+| **`h_dakiya` (Full: MST + Stop Entry)** | 30 | **`3235.7 ± 1210.7`** | `3913.2` | `384.08 ± 143.35` | **`-32.1%`** |
+| **`h_dakiya_no_entry_cost` (MST Only)** | 30 | `3522.7 ± 1182.4` | `4235.4` | `383.81 ± 129.70` | `-26.1%` |
+| **`h_manhattan` (Baseline)** | 30 | `4767.8 ± 1305.6` | `5555.7` | `533.04 ± 149.15` | `0.0%` |
+
+* **Explicit Capped-Run Caveat:** Under `max_expansions=10_000`, `h_dakiya_no_entry_cost` and `h_manhattan` each hit the expansion cap on the longest-cost outlier draws (reporting `cost_mean = 82.50` over solved subsets vs `87.43` at `100%` solve rate for `h_dakiya`), confirming that the stop-entry lower bound contributes an additional **`6.0` percentage points** of node reduction (`-32.1%` vs `-26.1%`) and preserves `100%` solvability under tight expansion budgets.
+
+### 37.3 Stress & Failure Regimes (`outputs/part_e/part_e_failure_analysis.csv`, 15 Seeded Scenarios, `max_steps=75`)
+| Stress Regime | `slip` / `wind` / `budget` | Search Solvable | Rollout Success (`95%` CI) | Mean Slips | Mean Wind Pushes | Mean Replans | Mean Steps |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **Baseline Active Config** | `0.22 / 0.15 / 8` | `100.0%` | `60.00%` `[35.8, 80.2]` | `9.80` | `5.73` | `14.40` | `43.6` |
+| **High Slip** | `0.50 / 0.15 / 8` | `100.0%` | **`20.00%`** `[7.0, 45.2]` | **`26.87`** | `5.47` | **`30.07`** | `52.7` |
+| **Zero Toll Budget** | `0.22 / 0.15 / 0` | `100.0%` | `86.67%` `[62.1, 96.3]` | `12.07` | `6.73` | `17.33` | `54.8` |
+| **Extreme Storm** | `0.50 / 0.30 / 8` | `100.0%` | **`13.33%`** `[3.7, 37.9]` | **`26.07`** | **`11.40`** | **`32.73`** | `53.0` |
+
+### 37.4 Full Pipeline & Suite Verification (`run_all.py` & `pytest -v`)
+* **`python run_all.py` End-to-End Timing (`278.42s` total, offline mode):** `Part A = 3.03s`, `Part B = 24.53s`, `Part C = 37.13s`, `Part D = 44.23s`, `Part E = 169.48s` (`status = OK` across all 5 parts).
+* **Full Test Suite (`pytest -v`):** **`80/80` tests passed in `414.49s`** (`0` failed, `0` skipped), adding `4` tests in `tests/test_run_all.py` and `test_streamlit_metrics_tab_viva_snapshot_and_part_e` in `tests/test_ui_payloads.py`.
+
+### 37.5 Explicitly Unquantified Items (Sprint 11)
+- **Live-LLM `run_all.py --live-llm` End-to-End Runtime:** Verified `run_all.py` end-to-end in offline replay mode (`278.42s`); full Parts A–E `--live-llm` wall-clock timing with live Gemini latency was not separately timed and remains **unquantified**.
+- **Interactive Chrome Visual Rendering of Tab 4 Part E Charts:** Tab 4's `"Run Viva Snapshot"` button and Part E integration are verified via Streamlit `AppTest`, while live interactive Chrome visual inspection of the rendered Tab 4 charts remains **unquantified**.
+
+---
+
+## 38. Sprint 11 ATS-Friendly Resume Bullets
+
+- *Engineered a 30-scenario statistical evaluation and heuristic ablation pipeline (`experiments/exp_part_e.py`) with exact Student-$t$ and Wilson `95%` confidence intervals, demonstrating that custom `h_dakiya` (Prim's MST + stop-entry bonus) cuts `A*` node expansions by **`32.1%` (`4767.8 -> 3235.7`)** vs Manhattan and raises constrained-budget solvability from **`60.0%` (`UCS`) to `100.0%`**.*
+- *Quantified stochastic failure thresholds across `4` adversarial noise regimes (`slip=0.50`, `wind=0.30`, `budget=0`) and accelerated experiment throughput via $O(V)$ BFS reachability pre-checks and bounded replanning (`max_expansions=3_500`), revealing a **`60.0% -> 13.3%`** rollout collapse and **`2.3x` replanning surge (`14.40 -> 32.73`)** under extreme storm drift.*
+- *Built a single-command reproducible orchestrator (`run_all.py`) and Streamlit Viva Snapshot dashboard (`ui/app.py`) executing Parts A–E end-to-end in **`278.42s`** with stamped CSV/Markdown/PNG/JSON manifests (`80/80` `pytest` pass).*

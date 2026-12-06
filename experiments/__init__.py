@@ -1,1 +1,1 @@
-"""Reproducible experiment runners for OEL Parts A through E."""
+"""Reproducible experiment scripts for Parts A–E of Dakiya (CS-370 OEL)."""

@@ -7,6 +7,7 @@ from search.heuristics import (
     check_consistency_empirical,
     get_heuristic,
     h_dakiya,
+    h_dakiya_no_entry_cost,
     h_farthest,
     h_manhattan,
 )
@@ -51,6 +52,7 @@ __all__ = [
     "get_heuristic",
     "greedy_best_first",
     "h_dakiya",
+    "h_dakiya_no_entry_cost",
     "h_farthest",
     "h_manhattan",
     "ids",

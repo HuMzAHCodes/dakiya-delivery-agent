@@ -4,6 +4,7 @@ Run with:
     streamlit run ui/app.py
 """
 
+import json
 from pathlib import Path
 import sys
 from typing import Any
@@ -261,6 +262,84 @@ def _load_official_part_c_artifacts() -> (
         w_budget=float(top["w_budget"]),
     )
     return tuned_weights, tuning_df, summary_df, matches_df
+
+
+def _load_part_e_outputs() -> dict[str, Any]:
+    """Load stamped Part E CSVs, run_all manifest, and output figure paths from outputs/."""
+    out_root = Path(_REPO_ROOT) / "outputs"
+    part_e_dir = out_root / "part_e"
+
+    manifest: dict[str, Any] | None = None
+    manifest_path = out_root / "run_all_manifest.json"
+    if manifest_path.exists():
+        try:
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        except Exception:
+            manifest = None
+
+    def _read_csv(path: Path) -> pd.DataFrame | None:
+        if not path.exists():
+            return None
+        try:
+            df = pd.read_csv(path, comment="#")
+            return df if not df.empty else None
+        except Exception:
+            return None
+
+    return {
+        "manifest": manifest,
+        "run_all_df": _read_csv(out_root / "run_all_summary.csv"),
+        "summary_df": _read_csv(part_e_dir / "part_e_30_scenarios_summary.csv"),
+        "ablation_df": _read_csv(part_e_dir / "part_e_ablation_summary.csv"),
+        "failure_df": _read_csv(part_e_dir / "part_e_failure_analysis.csv"),
+        "ci_fig": part_e_dir / "part_e_30_scenario_ci.png",
+        "ablation_fig": part_e_dir / "part_e_ablation_and_failures.png",
+        "part_a_fig": out_root / "part_a" / "cost_map_speedup.png",
+        "part_b_fig": out_root / "part_b" / "part_b_search_comparison.png",
+        "part_c_pruning_fig": out_root / "part_c" / "minimax_vs_alphabeta.png",
+        "part_c_tournament_fig": out_root / "part_c" / "tournament_outcomes_ci.png",
+        "part_d_fig": out_root / "part_d_comparison.png",
+    }
+
+
+def _run_viva_snapshot(instance: Any, num_rollouts: int = 10) -> dict[str, Any]:
+    """Run a fast live Viva check on the active instance (A* + 10 stochastic rollouts)."""
+    from world import StochasticSimulator
+
+    prob = DeliverySearchProblem(instance)
+    opt_res = astar(prob, "h_dakiya")
+
+    sim = StochasticSimulator(instance, enable_rival=True, max_steps=160)
+    seed_base = config.seed_for("viva_snapshot")
+    success_count = 0
+    captured_count = 0
+    slips_total = 0
+    replans_total = 0
+    for idx in range(num_rollouts):
+        sim_res = sim.run(rng=np.random.default_rng(seed_base + idx), initial_plan=opt_res)
+        if sim_res.success:
+            success_count += 1
+        if sim_res.captured:
+            captured_count += 1
+        slips_total += int(sim_res.slip_count)
+        replans_total += int(sim_res.replan_count)
+
+    return {
+        "instance_id": instance.instance_id,
+        "slip_probability": float(instance.slip_probability),
+        "wind_probability": float(instance.wind_probability),
+        "toll_budget": int(instance.toll_budget),
+        "overrides_applied": list(instance.overrides_applied),
+        "astar_success": bool(opt_res.success),
+        "astar_cost": int(opt_res.total_cost) if opt_res.success else None,
+        "astar_nodes": int(opt_res.nodes_expanded),
+        "astar_runtime_ms": round(float(opt_res.runtime_ms), 2),
+        "num_rollouts": num_rollouts,
+        "rollout_success_pct": round((success_count / num_rollouts) * 100.0, 1),
+        "capture_rate_pct": round((captured_count / num_rollouts) * 100.0, 1),
+        "mean_slips": round(slips_total / num_rollouts, 2),
+        "mean_replans": round(replans_total / num_rollouts, 2),
+    }
 
 
 def _trace_to_dataframe(sra_trace: tuple[Any, ...]) -> pd.DataFrame:
@@ -1232,6 +1311,83 @@ def main() -> None:
         col2.metric("Delivery Stops", len(active_instance.delivery_stops))
         col3.metric("Slip Probability", f"{active_instance.slip_probability:.2f}")
         col4.metric("Obstacle Density", f"{active_instance.obstacle_density:.3f}")
+
+        st.divider()
+        viva_head, viva_btn_col = st.columns([4, 1])
+        viva_head.subheader("Viva Live Snapshot (Active `config.py` & Sidebar Parameters)")
+        if viva_btn_col.button("Run Viva Snapshot", type="primary", use_container_width=True):
+            with st.spinner("Running live A* + 10 stochastic rollouts on active instance..."):
+                st.session_state["viva_snapshot"] = _run_viva_snapshot(active_instance)
+
+        viva_snap = st.session_state.get("viva_snapshot")
+        if viva_snap is not None:
+            v1, v2, v3, v4 = st.columns(4)
+            v1.metric("A* Optimal Cost", viva_snap["astar_cost"] if viva_snap["astar_success"] else "Blocked")
+            v2.metric("A* Nodes Expanded", f"{viva_snap['astar_nodes']:,}")
+            v3.metric("10-Rollout Success", f"{viva_snap['rollout_success_pct']:.1f}%")
+            v4.metric("Mean Slips / Replans", f"{viva_snap['mean_slips']} / {viva_snap['mean_replans']}")
+            st.caption(
+                f"Instance `{viva_snap['instance_id']}` | `slip={viva_snap['slip_probability']:.2f}` | "
+                f"`wind={viva_snap['wind_probability']:.2f}` | `budget={viva_snap['toll_budget']}` | "
+                f"Overrides: `{viva_snap['overrides_applied'] or ['None (Official)']}`"
+            )
+        else:
+            st.info(
+                "Click **Run Viva Snapshot** to verify current `config.py` / sidebar overrides "
+                "live with `A*` and 10 stochastic rollouts."
+            )
+
+        st.divider()
+        st.subheader("Part E — 30-Scenario Benchmark, Ablation Study & Reproducibility (`outputs/`)")
+        part_e_data = _load_part_e_outputs()
+        manifest = part_e_data["manifest"]
+        if manifest is not None:
+            m_cols = st.columns(4)
+            m_cols[0].metric("run_all.py Runtime", f"{manifest.get('total_runtime_s', 0):.2f} s")
+            m_cols[1].metric("Seeded Scenarios", str(manifest.get("num_scenarios", 30)))
+            m_cols[2].metric("Manifest Slip", f"{manifest.get('slip_probability', 0.0):.2f}")
+            m_cols[3].metric("Live LLM Mode", "Yes" if manifest.get("live_llm") else "Offline Replay")
+        if part_e_data["run_all_df"] is not None:
+            st.caption("Single-Command Reproduction Pipeline (`python run_all.py`)")
+            st.dataframe(part_e_data["run_all_df"], use_container_width=True, hide_index=True)
+
+        if part_e_data["summary_df"] is not None:
+            st.markdown("**1. 30-Scenario Planner Comparison (Mean ± 95% Student-t CI)**")
+            st.dataframe(part_e_data["summary_df"], use_container_width=True, hide_index=True)
+
+        if part_e_data["ablation_df"] is not None:
+            st.markdown("**2. Heuristic Ablation Study (`h_dakiya` vs `h_dakiya_no_entry_cost` vs `h_manhattan`)**")
+            st.dataframe(part_e_data["ablation_df"], use_container_width=True, hide_index=True)
+
+        if part_e_data["failure_df"] is not None:
+            st.markdown("**3. Stress & Failure Regimes (High Slip `0.50`, Zero Budget `0`, Extreme Storm)**")
+            st.dataframe(part_e_data["failure_df"], use_container_width=True, hide_index=True)
+
+        if part_e_data["ci_fig"].exists() or part_e_data["ablation_fig"].exists():
+            fig_c1, fig_c2 = st.columns(2)
+            with fig_c1:
+                if part_e_data["ci_fig"].exists():
+                    st.image(str(part_e_data["ci_fig"]), caption="Part E: 30-Scenario Search Effort & Optimality Gap (95% CI)")
+            with fig_c2:
+                if part_e_data["ablation_fig"].exists():
+                    st.image(str(part_e_data["ablation_fig"]), caption="Part E: Heuristic Ablation & Failure Regimes")
+        else:
+            st.info("Run `python run_all.py` (or `python experiments/exp_part_e.py`) to generate stamped Part E tables and charts under `outputs/part_e/`.")
+
+        with st.expander("Stamped Figures Across Parts A–D (`outputs/`)", expanded=False):
+            fig_specs = [
+                ("Part A: Cost-Map Speedup", part_e_data["part_a_fig"]),
+                ("Part B: Search & Memory Comparison", part_e_data["part_b_fig"]),
+                ("Part C: Minimax vs Alpha-Beta Pruning", part_e_data["part_c_pruning_fig"]),
+                ("Part C: 30-Game Tournament (95% CI)", part_e_data["part_c_tournament_fig"]),
+                ("Part D: 20-Request LLM Dispatch & Validation", part_e_data["part_d_fig"]),
+            ]
+            available_figs = [(label, path) for label, path in fig_specs if path.exists()]
+            if available_figs:
+                for label, path in available_figs:
+                    st.image(str(path), caption=label)
+            else:
+                st.caption("No stamped Part A–D figures found yet. Run `python run_all.py` to generate all figures.")
 
         st.divider()
         if "part_a_bench_nonce" not in st.session_state:

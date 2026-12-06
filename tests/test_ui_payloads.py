@@ -232,3 +232,25 @@ def test_streamlit_llm_dispatcher_tab_validation_and_3d_wiring(monkeypatch):
         assert at.session_state["ui_llm_viewport_active"] is True
 
 
+def test_streamlit_metrics_tab_viva_snapshot_and_part_e(monkeypatch):
+    from streamlit.testing.v1 import AppTest
+
+    monkeypatch.setenv("OEL_LLM_FORCE_OFFLINE", "1")
+    app_path = Path(__file__).resolve().parent.parent / "ui" / "app.py"
+    at = AppTest.from_file(str(app_path))
+    at.run(timeout=30)
+    assert not at.exception
+
+    assert any("Run Viva Snapshot" in b.label for b in at.button)
+    viva_btn = next(b for b in at.button if "Run Viva Snapshot" in b.label)
+    viva_btn.click().run(timeout=30)
+    assert not at.exception
+
+    snap = at.session_state["viva_snapshot"]
+    assert snap is not None
+    assert snap["astar_success"] is True
+    assert snap["num_rollouts"] == 10
+    assert any(m.label == "10-Rollout Success" for m in at.metric)
+
+
+
