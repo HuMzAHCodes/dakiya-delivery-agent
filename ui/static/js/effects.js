@@ -9,45 +9,20 @@ window.Dakiya3D = window.Dakiya3D || {};
     const sim = payload.simulation;
     const twists = payload.twists;
 
-    // 1. Hollow Search Frontier Frame (keeps terrain tile colors 100% crisp underneath)
-    let waveMesh = null;
+    // 1. Optional transient Search Frontier Pulse (single moving beacon, no per-cell borders)
+    let wavePulse = null;
     const expanded = search.expanded_order || [];
     if (search.show_wave && expanded.length) {
-      const outer = new THREE.Shape();
-      outer.moveTo(-0.44, -0.44);
-      outer.lineTo(0.44, -0.44);
-      outer.lineTo(0.44, 0.44);
-      outer.lineTo(-0.44, 0.44);
-      outer.closePath();
-
-      const hole = new THREE.Path();
-      hole.moveTo(-0.32, -0.32);
-      hole.lineTo(-0.32, 0.32);
-      hole.lineTo(0.32, 0.32);
-      hole.lineTo(0.32, -0.32);
-      hole.closePath();
-      outer.holes.push(hole);
-
-      const geo = new THREE.ShapeGeometry(outer);
+      const geo = new THREE.RingGeometry(0.18, 0.28, 20);
       const mat = new THREE.MeshBasicMaterial({
-        color: 0x0ea5e9,
+        color: 0x0284c7,
         transparent: true,
-        opacity: 0.72,
+        opacity: 0.78,
         side: THREE.DoubleSide,
       });
-      waveMesh = new THREE.InstancedMesh(geo, mat, expanded.length);
-      const dummy = new THREE.Object3D();
-      expanded.forEach(([r, c], idx) => {
-        const p = ns.gridToWorld(r, c, N, 0.215);
-        dummy.position.copy(p);
-        dummy.rotation.x = -Math.PI * 0.5;
-        dummy.scale.set(1, 1, 1);
-        dummy.updateMatrix();
-        waveMesh.setMatrixAt(idx, dummy.matrix);
-      });
-      waveMesh.instanceMatrix.needsUpdate = true;
-      waveMesh.count = 0;
-      scene.add(waveMesh);
+      wavePulse = new THREE.Mesh(geo, mat);
+      wavePulse.rotation.x = -Math.PI * 0.5;
+      scene.add(wavePulse);
     }
 
     // 2. Planned Route 3D Ribbon (high-contrast bright orange-coral tube with subtle glow)
@@ -112,10 +87,16 @@ window.Dakiya3D = window.Dakiya3D || {};
 
     return {
       update: function (dt, time) {
-        if (waveMesh) {
+        if (wavePulse) {
           waveElapsed += dt;
-          const targetCount = Math.min(expanded.length, Math.floor(waveElapsed * 220));
-          waveMesh.count = targetCount;
+          const idx = Math.floor(waveElapsed * 180);
+          if (idx < expanded.length) {
+            const [r, c] = expanded[idx];
+            wavePulse.visible = true;
+            wavePulse.position.copy(ns.gridToWorld(r, c, N, 0.24));
+          } else {
+            wavePulse.visible = false;
+          }
         }
         if (windParticles) {
           const half = N * 0.5;

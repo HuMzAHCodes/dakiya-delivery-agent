@@ -16,7 +16,7 @@ class UIControlsState:
     tolls_enabled: bool = config.TOLLS_ENABLED
     wind_enabled: bool = config.WIND_ENABLED
     third_twist_enabled: bool = config.THIRD_TWIST_ENABLED
-    show_search_wave: bool = True
+    show_search_wave: bool = False
     show_rival_lookahead: bool = True
     use_official_defaults: bool = True
 
@@ -34,7 +34,7 @@ def init_session_state(session_state: Any, base_instance: Instance) -> None:
         "ui_tolls_enabled": bool(config.TOLLS_ENABLED),
         "ui_wind_enabled": bool(config.WIND_ENABLED),
         "ui_third_twist_enabled": bool(config.THIRD_TWIST_ENABLED),
-        "ui_show_search_wave": True,
+        "ui_show_search_wave": False,
         "ui_show_rival_lookahead": True,
     }
     for key, value in defaults.items():
