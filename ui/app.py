@@ -28,6 +28,7 @@ from game import (
     run_tournament,
     tune_evaluation_weights,
 )
+from llm_agent import DispatcherResult, dispatch_command, has_gemini_api_key
 from search import (
     DeliverySearchProblem,
     INFORMED_ALGORITHMS,
@@ -386,6 +387,12 @@ def main() -> None:
         else None
     )
     sim_result: SimulationResult | None = None
+    payload_tolls_enabled = bool(st.session_state["ui_tolls_enabled"])
+    payload_wind_enabled = bool(st.session_state["ui_wind_enabled"])
+    payload_third_twist_enabled = bool(st.session_state["ui_third_twist_enabled"])
+    llm_viewport_active = bool(st.session_state.get("ui_llm_viewport_active", False))
+    llm_state_result = st.session_state.get("ui_llm_result")
+
     if replay_seed is not None:
         tuned_w = (
             EvaluationWeights(**replay_weights_dict)
@@ -410,6 +417,26 @@ def main() -> None:
             st.session_state["ui_part_c_replay_seed"] = None
             st.session_state["ui_part_c_replay_weights"] = None
             st.rerun()
+    elif llm_viewport_active and isinstance(llm_state_result, DispatcherResult):
+        if llm_state_result.last_search_result is not None:
+            search_result = llm_state_result.last_search_result
+        sim_result = llm_state_result.last_simulation_result
+        if llm_state_result.effective_tolls_enabled is not None:
+            payload_tolls_enabled = bool(llm_state_result.effective_tolls_enabled)
+        if llm_state_result.effective_wind_enabled is not None:
+            payload_wind_enabled = bool(llm_state_result.effective_wind_enabled)
+        if llm_state_result.effective_third_twist_enabled is not None:
+            payload_third_twist_enabled = bool(llm_state_result.effective_third_twist_enabled)
+
+        banner_col, btn_col = st.columns([5, 1])
+        banner_col.info(
+            f"**LLM Dispatch Active in 3D Viewport:** `{llm_state_result.prompt}` | "
+            f"Mode: **{llm_state_result.mode}** | "
+            f"Validator: **{'ON' if llm_state_result.use_validator else 'OFF'}**"
+        )
+        if btn_col.button("Exit LLM Dispatch", use_container_width=True):
+            st.session_state["ui_llm_viewport_active"] = False
+            st.rerun()
     elif live_sim_enabled:
         sim_result = _cached_stochastic_simulation(
             active_instance,
@@ -430,9 +457,9 @@ def main() -> None:
     payload = build_scene_payload(
         instance=active_instance,
         algorithm=active_algo,
-        tolls_enabled=st.session_state["ui_tolls_enabled"],
-        wind_enabled=st.session_state["ui_wind_enabled"],
-        third_twist_enabled=st.session_state["ui_third_twist_enabled"],
+        tolls_enabled=payload_tolls_enabled,
+        wind_enabled=payload_wind_enabled,
+        third_twist_enabled=payload_third_twist_enabled,
         show_search_wave=st.session_state["ui_show_search_wave"],
         show_rival_lookahead=st.session_state["ui_show_rival_lookahead"],
         search_result=search_result,
@@ -760,6 +787,7 @@ def main() -> None:
                 st.session_state["ui_part_c_replay_seed"] = int(picked_row["seed"])
                 st.session_state["ui_part_c_replay_strategy"] = str(replay_strat_pick)
                 st.session_state["ui_part_c_replay_weights"] = tuned_weights_obj.as_dict()
+                st.session_state["ui_llm_viewport_active"] = False
                 st.rerun()
         else:
             st.info(
@@ -768,10 +796,139 @@ def main() -> None:
             )
 
     with tab_llm:
-        st.info(
-            "Gemini Dispatcher (`llm_agent/`) console, argument validator logs, and "
-            "Sense-Reason-Act traces will be wired here in Part D."
+        st.subheader("Part D — LangChain Gemini Dispatcher & Pre-Execution Validator")
+        api_available = has_gemini_api_key()
+        if api_available:
+            st.caption(
+                f"Backend: **Live Gemini (`gemini-2.5-flash`)** | Tools: `plan_route`, `simulate`, "
+                f"`inspect_tolls_and_jammers` | Stamp: `{config.STAMP}`"
+            )
+        else:
+            st.caption(
+                f"Backend: **Deterministic Offline Mock/Parser Mode** (`GEMINI_API_KEY` not found in `.env`) | "
+                f"Tools: `plan_route`, `simulate`, `inspect_tolls_and_jammers` | Stamp: `{config.STAMP}`"
+            )
+
+        preset_prompts = [
+            ("Stop 2 First (A* + Wind)", "Deliver stop 2 first using A* with wind enabled"),
+            ("Avoid Ford (UCS)", "Plan route with UCS avoiding ford"),
+            ("Inspect Tolls & Jammers", "Inspect tolls and jammers with jammers enabled"),
+            ("Invalid Hallucination Demo", "Plan route to (99, 99) with Dijkstra and toll budget -2"),
+        ]
+        p_cols = st.columns(len(preset_prompts))
+        for col, (label, preset_text) in zip(p_cols, preset_prompts):
+            if col.button(label, use_container_width=True):
+                st.session_state["ui_llm_prompt"] = preset_text
+                st.rerun()
+
+        prompt_input = st.text_input(
+            "Natural-Language Dispatcher Command",
+            key="ui_llm_prompt",
+            placeholder="e.g., Deliver stop 2 first using A* with wind enabled",
         )
+        ctrl_col1, ctrl_col2, ctrl_col3, ctrl_col4 = st.columns([1.4, 1.6, 1.3, 1.7])
+        validate_flag = ctrl_col1.checkbox("Validate Arguments", key="ui_llm_validate")
+        auto_send_3d = ctrl_col2.checkbox("Auto-send to 3D Viewport", key="ui_llm_auto_send_3d")
+        dispatch_clicked = ctrl_col3.button(
+            "Dispatch Command",
+            type="primary",
+            use_container_width=True,
+        )
+        send_3d_clicked = ctrl_col4.button(
+            "Send Result to 3D Viewport",
+            use_container_width=True,
+        )
+
+        if dispatch_clicked and prompt_input.strip():
+            dispatched = dispatch_command(
+                prompt_input.strip(),
+                active_instance,
+                use_validator=bool(validate_flag),
+            )
+            st.session_state["ui_llm_result"] = dispatched
+            has_3d_payload = (
+                dispatched.last_search_result is not None
+                or dispatched.last_simulation_result is not None
+            )
+            if auto_send_3d and has_3d_payload and dispatched.success:
+                st.session_state["ui_llm_viewport_active"] = True
+                st.session_state["ui_part_c_replay_game"] = None
+                st.session_state["ui_part_c_replay_seed"] = None
+                st.session_state["ui_part_c_replay_weights"] = None
+                st.rerun()
+
+        latest_llm_res = st.session_state.get("ui_llm_result")
+        if send_3d_clicked and isinstance(latest_llm_res, DispatcherResult):
+            if (
+                latest_llm_res.last_search_result is not None
+                or latest_llm_res.last_simulation_result is not None
+            ):
+                st.session_state["ui_llm_viewport_active"] = True
+                st.session_state["ui_part_c_replay_game"] = None
+                st.session_state["ui_part_c_replay_seed"] = None
+                st.session_state["ui_part_c_replay_weights"] = None
+                st.rerun()
+            else:
+                st.warning("Latest dispatch did not produce a route or simulation trace for 3D rendering.")
+
+        if isinstance(latest_llm_res, DispatcherResult):
+            if latest_llm_res.validation_failures > 0:
+                st.warning(
+                    f"**Validator BLOCKED** — Intercepted {latest_llm_res.validation_failures} invalid "
+                    f"tool request(s) before execution."
+                )
+            elif latest_llm_res.execution_errors:
+                st.error(
+                    f"**Validator BYPASSED — Execution Error** — "
+                    f"{'; '.join(latest_llm_res.execution_errors)}"
+                )
+            elif latest_llm_res.use_validator and latest_llm_res.tool_calls_count > 0:
+                st.success(
+                    f"**Validator PASSED** — Executed {latest_llm_res.tool_calls_count} validated "
+                    f"tool call(s) via `{latest_llm_res.mode}`."
+                )
+            elif not latest_llm_res.use_validator:
+                st.warning(
+                    f"**Validator BYPASSED (RAW)** — Executed {latest_llm_res.tool_calls_count} "
+                    f"unvalidated tool call(s) via `{latest_llm_res.mode}`."
+                )
+
+            lm1, lm2, lm3, lm4 = st.columns(4)
+            lm1.metric("Tool Calls", latest_llm_res.tool_calls_count)
+            lm2.metric("Validator Blocks", latest_llm_res.validation_failures)
+            lm3.metric("Execution Errors", len(latest_llm_res.execution_errors))
+            lm4.metric("Dispatch Time", f"{latest_llm_res.total_runtime_ms:.1f} ms")
+
+            st.markdown(f"**Final Dispatcher Response:** {latest_llm_res.final_answer}")
+
+            if latest_llm_res.sra_trace:
+                st.markdown("#### Lab-3 Sense-Reason-Act (SRA) Trace")
+                trace_rows = [
+                    {
+                        "Step": step.step_index,
+                        "Sense": step.sense,
+                        "Reason (Thought)": step.reason,
+                        "Action": (
+                            f"{step.action_tool}({step.action_args})"
+                            if step.action_tool
+                            else "final_response"
+                        ),
+                        "Validator": step.validator_status,
+                        "Observation": step.observation,
+                        "Time (ms)": round(step.elapsed_ms, 2),
+                    }
+                    for step in latest_llm_res.sra_trace
+                ]
+                st.dataframe(pd.DataFrame(trace_rows), use_container_width=True, hide_index=True)
+
+            if latest_llm_res.last_inspection is not None:
+                with st.expander("Toll & Jammer Inspection JSON", expanded=False):
+                    st.json(latest_llm_res.last_inspection)
+        else:
+            st.info(
+                "Enter a natural-language command or pick a preset above, toggle **Validate Arguments**, "
+                "and click **Dispatch Command** to inspect the Sense-Reason-Act trace and 3D route."
+            )
 
     with tab_metrics:
         col1, col2, col3, col4 = st.columns(4)

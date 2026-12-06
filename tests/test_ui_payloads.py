@@ -181,3 +181,41 @@ def test_streamlit_rival_tab_displays_pruning_metrics():
         assert not at.exception
         assert at.session_state["ui_part_c_replay_seed"] is None
 
+
+def test_streamlit_llm_dispatcher_tab_validation_and_3d_wiring():
+    from streamlit.testing.v1 import AppTest
+
+    app_path = Path(__file__).resolve().parent.parent / "ui" / "app.py"
+    at = AppTest.from_file(str(app_path))
+    at.run(timeout=30)
+    assert not at.exception
+
+    assert any("Natural-Language Dispatcher Command" in ti.label for ti in at.text_input)
+    assert any("Validate Arguments" in cb.label for cb in at.checkbox)
+
+    dispatch_btn = next(b for b in at.button if "Dispatch Command" in b.label)
+    dispatch_btn.click().run(timeout=30)
+    assert not at.exception
+
+    llm_res = at.session_state["ui_llm_result"]
+    assert llm_res is not None
+    assert llm_res.success
+    assert llm_res.validation_failures == 0
+    assert at.session_state["ui_llm_viewport_active"] is True
+
+    exit_llm_btn = next(b for b in at.button if "Exit LLM Dispatch" in b.label)
+    exit_llm_btn.click().run(timeout=30)
+    assert not at.exception
+    assert at.session_state["ui_llm_viewport_active"] is False
+
+    bad_preset = next(b for b in at.button if "Invalid Hallucination Demo" in b.label)
+    bad_preset.click().run(timeout=30)
+    assert not at.exception
+    dispatch_btn = next(b for b in at.button if "Dispatch Command" in b.label)
+    dispatch_btn.click().run(timeout=30)
+    assert not at.exception
+    bad_res = at.session_state["ui_llm_result"]
+    assert bad_res is not None
+    assert bad_res.validation_failures >= 1
+
+

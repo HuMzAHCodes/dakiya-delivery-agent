@@ -54,6 +54,11 @@ def init_session_state(session_state: Any, base_instance: Instance) -> None:
         "ui_part_c_replay_weights": None,
         "ui_part_c_run_live": False,
         "ui_part_c_live_nonce": 0,
+        "ui_llm_prompt": "Deliver stop 2 first using A* with wind enabled",
+        "ui_llm_validate": True,
+        "ui_llm_auto_send_3d": True,
+        "ui_llm_result": None,
+        "ui_llm_viewport_active": False,
     }
     for key, value in defaults.items():
         if key not in session_state:
@@ -75,6 +80,8 @@ def reset_to_official_defaults(session_state: Any, base_instance: Instance) -> N
     session_state["ui_part_c_replay_seed"] = None
     session_state["ui_part_c_replay_weights"] = None
     session_state["ui_part_c_run_live"] = False
+    session_state["ui_llm_result"] = None
+    session_state["ui_llm_viewport_active"] = False
 
 
 def load_active_instance(session_state: Any) -> Instance:

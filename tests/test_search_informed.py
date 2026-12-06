@@ -168,13 +168,13 @@ def test_ids_succeeds_under_tight_memory_where_astar_ooms():
     sub_inst = replace(inst, delivery_stops=(inst.delivery_stops[2],))
     prob = DeliverySearchProblem(sub_inst)
 
-    res_astar = astar(prob, heuristic="h_manhattan", memory_limit_kb=20.0)
-    res_ids = ids(prob, max_depth=16, memory_limit_kb=20.0)
+    res_astar = astar(prob, heuristic="h_manhattan", memory_limit_kb=18.0)
+    res_ids = ids(prob, max_depth=16, memory_limit_kb=18.0)
 
     assert res_astar.success is False
     assert res_astar.failure_reason == "memory_limit_exceeded"
     assert res_ids.success is True
-    assert res_ids.peak_memory_kb <= 20.0
+    assert res_ids.peak_memory_kb <= 18.0
 
 
 def test_exp_part_b_generates_stamped_artifacts(tmp_path: Path):
