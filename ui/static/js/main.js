@@ -11,11 +11,12 @@
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.outputEncoding = THREE.sRGBEncoding;
-  renderer.toneMapping = THREE.NoToneMapping;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.04;
 
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0xf1f5f9);
-  scene.fog = new THREE.Fog(0xf1f5f9, 105, 220);
+  scene.fog = new THREE.FogExp2(0xf1f5f9, 0.0075);
 
   const N = payload.instance.grid_size;
   const camera = new THREE.PerspectiveCamera(44, 16 / 9, 0.1, 260);
@@ -28,11 +29,11 @@
   controls.minDistance = 8;
   controls.maxDistance = N * 2.2;
 
-  // Balanced studio daylight lighting (preserves vivid sRGB terrain colors)
-  const hemiLight = new THREE.HemisphereLight(0xffffff, 0x94a3b8, 0.65);
+  // Daylight architectural studio lighting
+  const hemiLight = new THREE.HemisphereLight(0xffffff, 0xcbd5e1, 1.05);
   scene.add(hemiLight);
 
-  const dirLight = new THREE.DirectionalLight(0xffffff, 0.85);
+  const dirLight = new THREE.DirectionalLight(0xfffcf2, 1.2);
   dirLight.position.set(N * 0.58, N * 1.15, N * 0.46);
   dirLight.castShadow = true;
   dirLight.shadow.mapSize.width = 2048;
@@ -45,7 +46,7 @@
   dirLight.shadow.camera.bottom = -half;
   scene.add(dirLight);
 
-  const fillLight = new THREE.DirectionalLight(0xf8fafc, 0.22);
+  const fillLight = new THREE.DirectionalLight(0xe0f2fe, 0.42);
   fillLight.position.set(-N * 0.55, N * 0.65, -N * 0.45);
   scene.add(fillLight);
 

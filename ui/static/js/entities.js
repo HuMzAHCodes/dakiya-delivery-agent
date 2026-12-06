@@ -49,22 +49,25 @@ window.Dakiya3D = window.Dakiya3D || {};
       parcelStack.push(box);
     }
 
-    const startPos = ns.gridToWorld(payload.instance.start[0], payload.instance.start[1], N, 0.08);
+    const grid = payload.instance.grid;
+    const sy0 = ns.getSurfaceY(grid, payload.instance.start[0], payload.instance.start[1]);
+    const startPos = ns.gridToWorld(payload.instance.start[0], payload.instance.start[1], N, sy0);
     courier.position.copy(startPos);
     scene.add(courier);
 
     // Interceptor Rival (red hunter unit + pulsing threat ring)
     const rival = new THREE.Group();
     const rivalHull = new THREE.Mesh(
-      new THREE.ConeGeometry(0.36, 0.62, 6),
+      new THREE.ConeGeometry(0.36, 0.62, 4),
       new THREE.MeshStandardMaterial({
         color: 0xef4444,
         emissive: 0x991b1b,
-        emissiveIntensity: 0.55,
-        roughness: 0.3,
-        metalness: 0.5,
+        emissiveIntensity: 0.45,
+        roughness: 0.35,
+        metalness: 0.4,
       })
     );
+    rivalHull.rotation.y = Math.PI * 0.25;
     rivalHull.position.y = 0.42;
     rivalHull.castShadow = true;
     rival.add(rivalHull);
@@ -72,19 +75,20 @@ window.Dakiya3D = window.Dakiya3D || {};
     const threatRing = new THREE.Mesh(
       new THREE.RingGeometry(0.42, 0.52, 24),
       new THREE.MeshBasicMaterial({
-        color: 0xf87171,
+        color: 0xdc2626,
         side: THREE.DoubleSide,
         transparent: true,
-        opacity: 0.75,
+        opacity: 0.72,
       })
     );
     threatRing.rotation.x = -Math.PI * 0.5;
-    threatRing.position.y = 0.12;
+    threatRing.position.y = 0.08;
     rival.add(threatRing);
 
     const timeline = payload.simulation.timeline;
     const initRival = timeline.length ? timeline[0].rival : payload.instance.start;
-    rival.position.copy(ns.gridToWorld(initRival[0], initRival[1], N, 0.08));
+    const rsy0 = ns.getSurfaceY(grid, initRival[0], initRival[1]);
+    rival.position.copy(ns.gridToWorld(initRival[0], initRival[1], N, rsy0));
     scene.add(rival);
 
     return {
