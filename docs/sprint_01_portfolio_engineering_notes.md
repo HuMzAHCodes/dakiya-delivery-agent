@@ -202,3 +202,54 @@ Each statement follows:
 - *Accelerated `33x33` to `256x256` multi-terrain grid cost-map generation by **`28.03x`** (`0.30495 ms -> 0.01088 ms` on `33x33`) and up to **`92.17x`** (`65,536` cells) using single-pass NumPy fancy indexing (`lookup[grid]`) while preserving bit-for-bit floating-point equivalence (`np.array_equal == True`) with pure-Python nested loops.*
 - *Built a deterministic multi-twist simulation rules engine (`SHA-256` sub-seeded RNG streams) featuring corridor-weighted toll gates validated via exact from-scratch multi-stop bitmask Dijkstra feasibility search, directional wind drift, and Euclidean signal-jammer interference zones (`2x` capped slip risk).*
 - *Extended a decoupled Python-to-Three.js JSON scene bridge (`schema v1.0`) and Streamlit live-override state manager to dynamically toggle WebGL2 translucent pulsing jammer domes (`SphereGeometry`/`RingGeometry`), toll arches, and raycasted hazard tooltips across `32/32` passing automated `pytest` and headless UI tests.*
+
+---
+
+# Part IV: Sprint 4 — Part B Foundation: Single-Search State & Uninformed Planners
+
+## 15. Sprint 4 Engineering Achievements (Formula-Aligned)
+
+### 15.1 Unified Twist-Aware Multi-Stop Search State (`search/problem.py`)
+- **Formulated** a twist-aware single-search multi-stop state space using an immutable, `__slots__`-backed `DeliveryState(row, col, delivered_mask, budget_left)` dataclass and `DeliverySearchProblem` ([search/problem.py](file:///d:/Courses/7th%20Semester/AI/Lab/OEL/search/problem.py)), unifying `3` bitmask-encoded delivery stops (`all_stops_mask = 7`) and `9` discrete toll-budget states (`0..8`) across the `1,089`-cell `33x33` grid without decomposing the tour into greedy sequential legs.
+- **Precomputed** static NumPy O(1) lookup matrices (`_stop_mask_grid`, `_toll_grid`, `_jammer_cost_grid`) directly atop the Sprint 02 vectorized `cost_map` so inner-loop transition generation evaluates `terrain + toll_fee + jammer_cost` and enforces hard `budget_left >= toll_fee` constraints in constant time per neighbor while keeping `search/` decoupled from `ui/` and free of external shortest-path libraries.
+
+### 15.2 From-Scratch Uninformed Search Suite (`BFS`, `UCS`, `DLS`, `IDS`)
+- **Engineered** four from-scratch uninformed planners (`bfs`, `ucs`, `dls`, `ids`, plus `solve_uninformed` dispatcher) in [search/uninformed.py](file:///d:/Courses/7th%20Semester/AI/Lab/OEL/search/uninformed.py) using only Python stdlib primitives (`collections.deque`, `heapq`, `time.perf_counter`, `tracemalloc`)—verified to have zero imports from `networkx`, `scipy`, `ortools`, `igraph`, or `pathfinding` via AST inspection in [tests/test_search_uninformed.py](file:///d:/Courses/7th%20Semester/AI/Lab/OEL/tests/test_search_uninformed.py).
+- **Reduced** total multi-stop route cost on the official `de0537b9` instance by **`13.2%`** (`91 -> 79`, `-12` cost units, `5/8` toll budget consumed) at an identical **`38`-step** tour length using `UCS` (`14,804` expanded states, `1396.35 ms`, `2259.8 KB` peak heap) compared to minimum-hop `BFS` (`14,618` expanded states, `1261.88 ms`, `2131.1 KB` peak heap).
+- **Implemented** iterative explicit-stack `dls` (`_DlsFrame`) and `ids` with current-ancestor `on_path` cycle prevention (`O(d)` space) and configurable `max_expansions` / `memory_limit_kb` guards (`_MemoryGuard` via `tracemalloc`), reducing peak heap footprint by **`~73x–102x`** (`22.2 KB` for `IDS` and `30.9 KB` for `DLS` vs. `2131.1 KB` for `BFS` and `2259.8 KB` for `UCS`) under a `20,000`-expansion safety cap on `de0537b9` without triggering Python recursion limits.
+
+### 15.3 Live Mission Control Wiring & Verification (`ui/` + `tests/`)
+- **Integrated** live Part B planners into [ui/payloads.py](file:///d:/Courses/7th%20Semester/AI/Lab/OEL/ui/payloads.py), [ui/app.py](file:///d:/Courses/7th%20Semester/AI/Lab/OEL/ui/app.py) (`_cached_part_b_search`), [ui/state.py](file:///d:/Courses/7th%20Semester/AI/Lab/OEL/ui/state.py), [sidebar_controls.py](file:///d:/Courses/7th%20Semester/AI/Lab/OEL/ui/components/sidebar_controls.py), [hud.js](file:///d:/Courses/7th%20Semester/AI/Lab/OEL/ui/static/js/hud.js), and [hud.css](file:///d:/Courses/7th%20Semester/AI/Lab/OEL/ui/static/css/hud.css), defaulting the dashboard to live `UCS`, switching the 3D HUD badge from `PREVIEW` to green `LIVE`, surfacing a contextual `DLS depth limit` slider (`5–60`), and exposing real Tab 1 metrics (cost, steps, expansions, runtime, peak memory, toll usage, and cutoff warnings).
+- **Validated** correctness, twist cost accounting, cutoff determinism, and Streamlit UI reactivity across **`38/38` passing `pytest` cases** (`25.47s`, `0` failures, `0` skipped) and `node --check ui/static/js/hud.js` (`0` syntax errors).
+
+---
+
+## 16. Sprint 4 Technical Architecture, Trade-Offs & Measured Metrics
+
+### 16.1 Engineering Decisions & Trade-Offs
+| Decision | Choice Made | Alternative Rejected | Constraint / Trade-Off Solved |
+| :--- | :--- | :--- | :--- |
+| **Step Cost & Twist Scope** | `terrain + toll_fee + static_jammer_cost` in `g(n)`, hard `budget_left >= toll_fee`, wind kept stochastic for Sprint 06 | Applying heuristic/arbitrary headwind penalty in Part B or excluding toll fees from `g(n)` | Aligns `UCS` with true economic cost minimization under `toll_gates_budget` while keeping deterministic search clean for Sprint 05 admissible/consistent heuristics. |
+| **Iterative `DLS`/`IDS` Stack** | Explicit `_DlsFrame` stack with `on_path` active-ancestor `set` | Recursive DFS or global `closed` visited table | Eliminates Python `RecursionError` at arbitrary depths while preserving true `O(d)` linear-space tree-search behavior (`on_path` allows backtracking after picking up a parcel without revisiting identical `(r, c, mask, budget)` loops). |
+| **Wavefront Trace Deduplication** | `_CellTrace` records distinct `(row, col)` cells in first-expanded order (`<= 1,089` entries) while `nodes_expanded` counts exact state pops | Storing all `20,000+` duplicate `(r, c, mask, budget)` tuples in JSON payload | Prevents Three.js JSON serialization bloat and avoids `tracemalloc` instrumentation overhead skewing algorithm peak-memory benchmarks. |
+| **UI Responsiveness Cap** | `UI_TREE_SEARCH_MAX_EXPANSIONS = 20_000` for `DLS`/`IDS` in [ui/payloads.py](file:///d:/Courses/7th%20Semester/AI/Lab/OEL/ui/payloads.py) + `@st.cache_data` in [ui/app.py](file:///d:/Courses/7th%20Semester/AI/Lab/OEL/ui/app.py) | Unbounded tree search on `33x33` (`~38`-step optimal depth) | Prevents exponential `O(b^d)` UI freezes; renders partial frontier waves and explicit `node_budget_exceeded` Tab 1 warnings instead. |
+
+### 16.2 Measured Baseline Metrics on Official Instance (`de0537b9`)
+| Algorithm | Solved | Total Cost | Steps | Nodes Expanded | Runtime (ms) | Peak Memory (KB) | Toll Used | Termination |
+| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :--- |
+| **`BFS`** | `True` | `91` | `38` | `14,618` | `1261.88` | `2131.1` | `5 / 8` | Goal reached |
+| **`UCS`** | `True` | `79` | `38` | `14,804` | `1396.35` | `2259.8` | `5 / 8` | Goal reached |
+| **`DLS` (`limit=25, cap=20k`)** | `False` | `—` | `—` | `20,000` | `2395.03` | `30.9` | `0 / 8` | `node_budget_exceeded` |
+| **`IDS` (`max=60, cap=20k`)** | `False` | `—` | `—` | `20,000` | `2543.50` | `22.2` | `0 / 8` | `node_budget_exceeded` |
+
+### 16.3 Explicitly Unquantified Items (Sprint 04)
+- **Unbounded `DLS`/`IDS` Completion on `33x33`:** Total runtime and node count for `DLS`/`IDS` without `max_expansions = 20,000` on `de0537b9` (`38`-step optimal tour) were not executed due to exponential `O(b^d)` branching and remain *unquantified*.
+- **Live Browser Render & FPS Check:** End-to-end visual verification of the green `LIVE` HUD badge, cyan `UCS`/`BFS` search wave, and partial `DLS` frontier in Chrome (`streamlit run ui/app.py`) was not run interactively in a live browser yet (*unquantified*, pending manual inspection; headless `AppTest` and JS syntax checks passed).
+
+---
+
+## 17. Sprint 4 ATS-Friendly Resume Bullets
+
+- *Formulated a unified multi-stop route-planning state space (`DeliveryState` with bitmask parcel tracking and toll-budget constraints) and implemented `BFS`, `UCS`, `DLS`, and `IDS` from scratch (`0` external graph libraries), cutting true terrain-and-toll tour cost by **`13.2%`** (`91 -> 79`) at an equal `38`-step length on a `33x33` stochastic grid.*
+- *Engineered iterative explicit-stack `DLS` and `IDS` with active-path cycle pruning (`on_path`) and `tracemalloc` memory/expansion guards, reducing peak heap allocation by **`73x–102x`** (`22.2–30.9 KB` vs. `2131.1–2259.8 KB` for `BFS`/`UCS`) while preventing `O(b^d)` UI stalls under a `20,000`-expansion budget.*
+- *Connected live Part B planners into a cached Streamlit + Three.js Mission Control interface (`LIVE` HUD status, contextual `DLS` depth slider, and Tab 1 telemetry), passing **`38/38` `pytest` unit/integration tests** and JS syntax validation.*

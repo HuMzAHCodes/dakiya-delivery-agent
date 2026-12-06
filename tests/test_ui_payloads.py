@@ -70,6 +70,7 @@ def test_build_scene_html_bundles_offline_threejs_and_payload():
 
     assert "window.DAKIYA_PAYLOAD" in html
     assert "hud-legend" in html
+    assert "badge-live" in html
     assert "createClayBlockGeo" in html
     assert "Dakiya3D" in html
     assert "OrbitControls" in html
@@ -77,6 +78,19 @@ def test_build_scene_html_bundles_offline_threejs_and_payload():
     assert "https://cdn" not in html
     assert config.EXPECTED_INSTANCE_ID in html
     assert config.STAMP in html
+
+
+def test_build_scene_payload_runs_live_uninformed_planners():
+    inst = load_instance()
+    ucs_payload = build_scene_payload(inst, algorithm="UCS")
+
+    assert ucs_payload["search"]["is_preview"] is False
+    assert ucs_payload["search"]["algorithm"] == "UCS"
+    assert len(ucs_payload["search"]["expanded_order"]) > 0
+    assert len(ucs_payload["search"]["planned_path"]) > 0
+    path_tuples = {(r, c) for r, c in ucs_payload["search"]["planned_path"]}
+    for stop in inst.delivery_stops:
+        assert stop in path_tuples
 
 
 def test_streamlit_app_renders_via_apptest():
@@ -87,6 +101,12 @@ def test_streamlit_app_renders_via_apptest():
     at.run(timeout=20)
     assert not at.exception
     assert len(at.tabs) == 4
+    assert at.sidebar.selectbox[0].value == "UCS"
+
+    # Switching to DLS reveals contextual depth slider and runs cleanly under cap.
+    at.sidebar.selectbox[0].set_value("DLS").run(timeout=20)
+    assert not at.exception
+    assert any("DLS depth limit" in s.label for s in at.sidebar.slider)
 
     # Toggle the 3rd Custom Twist checkbox in sidebar and verify clean re-run.
     jammer_box = next(cb for cb in at.sidebar.checkbox if "3rd Custom Twist" in cb.label)

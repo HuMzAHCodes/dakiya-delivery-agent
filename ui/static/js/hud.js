@@ -40,8 +40,14 @@ window.Dakiya3D = window.Dakiya3D || {};
     }
 
     algoLabel.textContent = payload.search.algorithm;
-    if (!payload.search.is_preview) {
-      previewBadge.classList.add("hidden");
+    if (previewBadge) {
+      if (payload.search.is_preview) {
+        previewBadge.textContent = "PREVIEW";
+        previewBadge.className = "badge-preview";
+      } else {
+        previewBadge.textContent = "LIVE";
+        previewBadge.className = "badge-live";
+      }
     }
     stampEl.textContent = payload.stamp;
 

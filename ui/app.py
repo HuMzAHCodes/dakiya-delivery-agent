@@ -16,10 +16,11 @@ import numpy as np
 import pandas as pd
 import streamlit as st
 
+from search import SearchResult
 from ui.components.scene_bridge import render_3d_scene
 from ui.components.sidebar_controls import render_sidebar_controls
 from ui.components.stamp_banner import render_stamp_banner
-from ui.payloads import build_scene_payload
+from ui.payloads import UI_TREE_SEARCH_MAX_EXPANSIONS, build_scene_payload, run_live_planner
 from ui.state import init_session_state, load_active_instance
 from world import (
     Instance,
@@ -88,6 +89,34 @@ def _cached_part_a_benchmark(
     return summary, scaling_df
 
 
+@st.cache_data(show_spinner=False)
+def _cached_part_b_search(
+    _instance: Instance,
+    instance_id: str,
+    algorithm: str,
+    dls_depth_limit: int,
+    tolls_enabled: bool,
+    third_twist_enabled: bool,
+    terrain_items: tuple[tuple[str, int], ...],
+    start: tuple[int, int],
+    delivery_stops: tuple[tuple[int, int], ...],
+) -> SearchResult | None:
+    """Run and cache the selected Part B planner for responsive Mission Control."""
+    del (
+        instance_id,
+        tolls_enabled,
+        third_twist_enabled,
+        terrain_items,
+        start,
+        delivery_stops,
+    )
+    return run_live_planner(
+        instance=_instance,
+        algorithm=algorithm,
+        dls_depth_limit=dls_depth_limit,
+    )
+
+
 def main() -> None:
     """Render the Single-Screen 3D Mission Control interface."""
     base_instance = load_instance()
@@ -97,14 +126,30 @@ def main() -> None:
     active_instance = load_active_instance(st.session_state)
     render_stamp_banner(active_instance)
 
+    active_algo = str(st.session_state["ui_algorithm"])
+    dls_limit = int(st.session_state["ui_dls_depth_limit"])
+    search_result = _cached_part_b_search(
+        active_instance,
+        active_instance.instance_id,
+        active_algo,
+        dls_limit,
+        bool(st.session_state["ui_tolls_enabled"]),
+        bool(st.session_state["ui_third_twist_enabled"]),
+        tuple(sorted(active_instance.terrain_cost.items())),
+        active_instance.start,
+        active_instance.delivery_stops,
+    )
+
     payload = build_scene_payload(
         instance=active_instance,
-        algorithm=st.session_state["ui_algorithm"],
+        algorithm=active_algo,
         tolls_enabled=st.session_state["ui_tolls_enabled"],
         wind_enabled=st.session_state["ui_wind_enabled"],
         third_twist_enabled=st.session_state["ui_third_twist_enabled"],
         show_search_wave=st.session_state["ui_show_search_wave"],
         show_rival_lookahead=st.session_state["ui_show_rival_lookahead"],
+        search_result=search_result,
+        dls_depth_limit=dls_limit,
     )
 
     render_3d_scene(payload, height=660)
@@ -119,11 +164,37 @@ def main() -> None:
     )
 
     with tab_search:
-        st.info(
-            f"Active planner: **{st.session_state['ui_algorithm']}**. "
-            "Currently displaying a BFS grid-connectivity preview on the 33x33 city until "
-            "Part B planners (`search/`) are connected."
-        )
+        if search_result is None:
+            st.info(
+                f"Active planner: **{active_algo}**. "
+                "Displaying a BFS grid-connectivity preview until informed search (`A*`, `Greedy Best-First`) "
+                "is implemented in Sprint 05; switch to **UCS**, **BFS**, **DLS**, or **IDS** for live Part B execution."
+            )
+        else:
+            if search_result.success:
+                st.success(
+                    f"**LIVE — {search_result.algorithm}** found a valid multi-stop delivery tour "
+                    f"across all {len(active_instance.delivery_stops)} stops."
+                )
+            else:
+                st.warning(
+                    f"**LIVE — {search_result.algorithm}** terminated before completing all stops "
+                    f"(`{search_result.failure_reason}`, UI tree cap = {UI_TREE_SEARCH_MAX_EXPANSIONS:,} expansions). "
+                    "Its real partial 3D search frontier is highlighted above."
+                )
+
+            s1, s2, s3, s4, s5, s6 = st.columns(6)
+            s1.metric("Total Cost", f"{search_result.total_cost}" if search_result.success else "—")
+            s2.metric("Path Steps", f"{search_result.path_length}" if search_result.success else "—")
+            s3.metric("Nodes Expanded", f"{search_result.nodes_expanded:,}")
+            s4.metric("Runtime", f"{search_result.runtime_ms:.2f} ms")
+            s5.metric("Peak Memory", f"{search_result.peak_memory_kb:.1f} KB")
+            s6.metric(
+                "Toll Budget Used",
+                f"{search_result.budget_used} / {active_instance.toll_budget}"
+                if active_instance.toll_gates
+                else "Off",
+            )
         cost_matrix = build_cost_map_vectorized(active_instance)
         finite_costs = cost_matrix[np.isfinite(cost_matrix)]
         terrain_df = pd.DataFrame(summarize_terrain_distribution(active_instance))

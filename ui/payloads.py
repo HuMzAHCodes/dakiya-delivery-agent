@@ -9,9 +9,11 @@ from collections import deque
 from typing import Any
 
 import config
+from search import DeliverySearchProblem, SearchResult, UNINFORMED_ALGORITHMS, solve_uninformed
 from world import Instance, generate_twists
 
 SCHEMA_VERSION: str = "1.0"
+UI_TREE_SEARCH_MAX_EXPANSIONS: int = 20_000
 
 
 def _compute_preview_bfs_trace(instance: Instance) -> tuple[list[list[int]], list[list[int]]]:
@@ -74,7 +76,8 @@ def _build_preview_timeline(
         rival_pos = [path[-1][0], path[-1][1]] if path else [instance.start[0], instance.start[1]]
 
     timeline: list[dict[str, Any]] = []
-    for step_idx, cell in enumerate(path):
+    frames_source = path if path else [[instance.start[0], instance.start[1]]]
+    for step_idx, cell in enumerate(frames_source):
         pos_tuple = (cell[0], cell[1])
         if pos_tuple in stops_set and cell not in delivered:
             delivered.append([cell[0], cell[1]])
@@ -86,11 +89,31 @@ def _build_preview_timeline(
                 "slipped": False,
                 "wind_pushed": False,
                 "replanned": False,
-                "toll_paid": 0,
+                "toll_paid": int(instance.toll_gates.get(pos_tuple, 0)) if step_idx > 0 else 0,
                 "delivered": [list(d) for d in delivered],
             }
         )
     return timeline
+
+
+def run_live_planner(
+    instance: Instance,
+    algorithm: str,
+    dls_depth_limit: int = 25,
+    max_expansions: int = UI_TREE_SEARCH_MAX_EXPANSIONS,
+) -> SearchResult | None:
+    """Execute the selected Part B planner if implemented, else return None for preview."""
+    if algorithm not in UNINFORMED_ALGORITHMS:
+        return None
+    problem = DeliverySearchProblem(instance)
+    tree_cap = max_expansions if algorithm in ("DLS", "IDS") else None
+    return solve_uninformed(
+        algorithm=algorithm,
+        problem=problem,
+        depth_limit=int(dls_depth_limit),
+        max_depth=60,
+        max_expansions=tree_cap,
+    )
 
 
 def build_scene_payload(
@@ -105,6 +128,8 @@ def build_scene_payload(
     planned_path: list[tuple[int, int]] | None = None,
     timeline: list[dict[str, Any]] | None = None,
     rival_lookahead: list[tuple[int, int]] | None = None,
+    search_result: SearchResult | None = None,
+    dls_depth_limit: int = 25,
 ) -> dict[str, Any]:
     """Serialize the city, twists, search trace, and timeline for Three.js.
 
@@ -120,18 +145,35 @@ def build_scene_payload(
         planned_path: Optional planned ``(row, col)`` route.
         timeline: Optional simulation step frames.
         rival_lookahead: Optional rival predicted ``(row, col)`` path.
+        search_result: Optional completed ``SearchResult`` from ``search/``.
+        dls_depth_limit: Depth limit used when running live ``DLS``.
 
     Returns:
         JSON-serializable dictionary matching ``schema_version == "1.0"``.
     """
-    is_preview = planned_path is None
-    if expanded_order is None or planned_path is None:
+    if search_result is not None:
+        is_preview = False
+        expanded_cells = [[r, c] for r, c in search_result.expanded_order]
+        path_cells = [[r, c] for r, c in search_result.path]
+    elif expanded_order is not None and planned_path is not None:
+        is_preview = False
+        expanded_cells = [[r, c] for r, c in expanded_order]
+        path_cells = [[r, c] for r, c in planned_path]
+    elif algorithm in UNINFORMED_ALGORITHMS:
+        live_result = run_live_planner(
+            instance=instance,
+            algorithm=algorithm,
+            dls_depth_limit=dls_depth_limit,
+        )
+        assert live_result is not None
+        is_preview = False
+        expanded_cells = [[r, c] for r, c in live_result.expanded_order]
+        path_cells = [[r, c] for r, c in live_result.path]
+    else:
+        is_preview = True
         preview_expanded, preview_path = _compute_preview_bfs_trace(instance)
         expanded_cells = preview_expanded
         path_cells = preview_path
-    else:
-        expanded_cells = [[r, c] for r, c in expanded_order]
-        path_cells = [[r, c] for r, c in planned_path]
 
     sim_timeline = timeline if timeline is not None else _build_preview_timeline(path_cells, instance)
     lookahead_cells = [[r, c] for r, c in rival_lookahead] if rival_lookahead else []

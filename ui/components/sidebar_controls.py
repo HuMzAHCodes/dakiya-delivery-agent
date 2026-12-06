@@ -24,6 +24,16 @@ def render_sidebar_controls(base_instance: Instance) -> None:
             help="Select the from-scratch search algorithm to visualize.",
         )
 
+        if st.session_state.get("ui_algorithm") == "DLS":
+            st.slider(
+                "DLS depth limit",
+                min_value=5,
+                max_value=60,
+                step=1,
+                key="ui_dls_depth_limit",
+                help="Maximum tree depth explored by DLS before cutting off.",
+            )
+
         st.subheader("3D Visualization")
         st.checkbox("Animate search frontier wave", key="ui_show_search_wave")
         st.checkbox("Show rival lookahead ghost", key="ui_show_rival_lookahead")
