@@ -16,7 +16,16 @@ import numpy as np
 import pandas as pd
 import streamlit as st
 
-from search import SearchResult
+from search import (
+    DeliverySearchProblem,
+    INFORMED_ALGORITHMS,
+    SearchResult,
+    astar,
+    bfs,
+    greedy_best_first,
+    ucs,
+    weighted_astar,
+)
 from ui.components.scene_bridge import render_3d_scene
 from ui.components.sidebar_controls import render_sidebar_controls
 from ui.components.stamp_banner import render_stamp_banner
@@ -94,6 +103,8 @@ def _cached_part_b_search(
     _instance: Instance,
     instance_id: str,
     algorithm: str,
+    heuristic: str,
+    wa_weight: float,
     dls_depth_limit: int,
     tolls_enabled: bool,
     third_twist_enabled: bool,
@@ -114,7 +125,66 @@ def _cached_part_b_search(
         instance=_instance,
         algorithm=algorithm,
         dls_depth_limit=dls_depth_limit,
+        heuristic=heuristic,
+        wa_weight=wa_weight,
     )
+
+
+@st.cache_data(show_spinner="Comparing Part B algorithms on active city...")
+def _cached_part_b_comparison(
+    _instance: Instance,
+    instance_id: str,
+    wa_weight: float,
+    tolls_enabled: bool,
+    third_twist_enabled: bool,
+    terrain_items: tuple[tuple[str, int], ...],
+    start: tuple[int, int],
+    delivery_stops: tuple[tuple[int, int], ...],
+) -> pd.DataFrame:
+    """Benchmark BFS, UCS, Greedy, A* (3 heuristics), and Weighted A* for Tab 1."""
+    del (
+        instance_id,
+        tolls_enabled,
+        third_twist_enabled,
+        terrain_items,
+        start,
+        delivery_stops,
+    )
+    prob = DeliverySearchProblem(_instance)
+    ucs_res = ucs(prob)
+    opt_cost = ucs_res.total_cost
+
+    suite: list[tuple[str, str, SearchResult]] = [
+        ("BFS", "-", bfs(prob)),
+        ("UCS", "-", ucs_res),
+        ("Greedy Best-First", "h_dakiya", greedy_best_first(prob, heuristic="h_dakiya")),
+        ("A*", "h_manhattan", astar(prob, heuristic="h_manhattan")),
+        ("A*", "h_farthest", astar(prob, heuristic="h_farthest")),
+        ("A*", "h_dakiya", astar(prob, heuristic="h_dakiya")),
+        (f"Weighted A* (w={wa_weight:.2f})", "h_dakiya", weighted_astar(prob, heuristic="h_dakiya", weight=wa_weight)),
+    ]
+
+    rows: list[dict[str, object]] = []
+    for planner_name, h_name, res in suite:
+        gap_str = "—"
+        if res.success and opt_cost > 0:
+            gap_pct = ((res.total_cost - opt_cost) / opt_cost) * 100.0
+            gap_str = f"{gap_pct:.2f}%"
+        rows.append(
+            {
+                "Planner": planner_name,
+                "Heuristic": h_name,
+                "Success": res.success,
+                "Total Cost": res.total_cost if res.success else "—",
+                "Opt Gap": gap_str,
+                "Steps": res.path_length if res.success else "—",
+                "Nodes Expanded": res.nodes_expanded,
+                "Runtime (ms)": round(res.runtime_ms, 2),
+                "Peak Mem (KB)": round(res.peak_memory_kb, 1),
+                "Toll Used": res.budget_used if res.success and _instance.toll_gates else 0,
+            }
+        )
+    return pd.DataFrame(rows)
 
 
 def main() -> None:
@@ -127,11 +197,15 @@ def main() -> None:
     render_stamp_banner(active_instance)
 
     active_algo = str(st.session_state["ui_algorithm"])
+    active_heuristic = str(st.session_state["ui_heuristic"])
+    wa_weight = float(st.session_state["ui_wa_weight"])
     dls_limit = int(st.session_state["ui_dls_depth_limit"])
     search_result = _cached_part_b_search(
         active_instance,
         active_instance.instance_id,
         active_algo,
+        active_heuristic,
+        wa_weight,
         dls_limit,
         bool(st.session_state["ui_tolls_enabled"]),
         bool(st.session_state["ui_third_twist_enabled"]),
@@ -150,6 +224,8 @@ def main() -> None:
         show_rival_lookahead=st.session_state["ui_show_rival_lookahead"],
         search_result=search_result,
         dls_depth_limit=dls_limit,
+        heuristic=active_heuristic,
+        wa_weight=wa_weight,
     )
 
     render_3d_scene(payload, height=660)
@@ -167,14 +243,15 @@ def main() -> None:
         if search_result is None:
             st.info(
                 f"Active planner: **{active_algo}**. "
-                "Displaying a BFS grid-connectivity preview until informed search (`A*`, `Greedy Best-First`) "
-                "is implemented in Sprint 05; switch to **UCS**, **BFS**, **DLS**, or **IDS** for live Part B execution."
+                "Displaying a BFS grid-connectivity preview."
             )
         else:
+            heuristic_tag = f" | Heuristic: `{active_heuristic}`" if active_algo in INFORMED_ALGORITHMS else ""
+            weight_tag = f" | w = `{wa_weight:.2f}`" if active_algo == "Weighted A*" else ""
             if search_result.success:
                 st.success(
-                    f"**LIVE — {search_result.algorithm}** found a valid multi-stop delivery tour "
-                    f"across all {len(active_instance.delivery_stops)} stops."
+                    f"**LIVE — {search_result.algorithm}**{heuristic_tag}{weight_tag} found a valid multi-stop "
+                    f"delivery tour across all {len(active_instance.delivery_stops)} stops."
                 )
             else:
                 st.warning(
@@ -195,6 +272,19 @@ def main() -> None:
                 if active_instance.toll_gates
                 else "Off",
             )
+
+        comp_df = _cached_part_b_comparison(
+            active_instance,
+            active_instance.instance_id,
+            wa_weight,
+            bool(st.session_state["ui_tolls_enabled"]),
+            bool(st.session_state["ui_third_twist_enabled"]),
+            tuple(sorted(active_instance.terrain_cost.items())),
+            active_instance.start,
+            active_instance.delivery_stops,
+        )
+        st.subheader("Live Part B Algorithm & Heuristic Comparison")
+        st.dataframe(comp_df, use_container_width=True, hide_index=True)
         cost_matrix = build_cost_map_vectorized(active_instance)
         finite_costs = cost_matrix[np.isfinite(cost_matrix)]
         terrain_df = pd.DataFrame(summarize_terrain_distribution(active_instance))

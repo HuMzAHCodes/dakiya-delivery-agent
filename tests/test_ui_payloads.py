@@ -29,7 +29,13 @@ def test_build_scene_payload_schema_and_stamp():
 
 def test_build_scene_payload_preview_and_live_override():
     inst = load_instance()
-    preview = build_scene_payload(inst, tolls_enabled=False, wind_enabled=False, third_twist_enabled=True)
+    preview = build_scene_payload(
+        inst,
+        algorithm="Preview (BFS)",
+        tolls_enabled=False,
+        wind_enabled=False,
+        third_twist_enabled=True,
+    )
 
     assert preview["search"]["is_preview"] is True
     assert len(preview["search"]["expanded_order"]) > 0
@@ -80,10 +86,9 @@ def test_build_scene_html_bundles_offline_threejs_and_payload():
     assert config.STAMP in html
 
 
-def test_build_scene_payload_runs_live_uninformed_planners():
+def test_build_scene_payload_runs_live_uninformed_and_informed_planners():
     inst = load_instance()
     ucs_payload = build_scene_payload(inst, algorithm="UCS")
-
     assert ucs_payload["search"]["is_preview"] is False
     assert ucs_payload["search"]["algorithm"] == "UCS"
     assert len(ucs_payload["search"]["expanded_order"]) > 0
@@ -92,24 +97,40 @@ def test_build_scene_payload_runs_live_uninformed_planners():
     for stop in inst.delivery_stops:
         assert stop in path_tuples
 
+    astar_payload = build_scene_payload(inst, algorithm="A*", heuristic="h_dakiya")
+    assert astar_payload["search"]["is_preview"] is False
+    assert astar_payload["search"]["algorithm"] == "A*"
+    assert astar_payload["search"]["heuristic"] == "h_dakiya"
+    assert len(astar_payload["search"]["expanded_order"]) < len(ucs_payload["search"]["expanded_order"])
+
+    wa_payload = build_scene_payload(inst, algorithm="Weighted A*", heuristic="h_dakiya", wa_weight=2.0)
+    assert wa_payload["search"]["is_preview"] is False
+    assert wa_payload["search"]["weight"] == 2.0
+
 
 def test_streamlit_app_renders_via_apptest():
     from streamlit.testing.v1 import AppTest
 
     app_path = Path(__file__).resolve().parent.parent / "ui" / "app.py"
     at = AppTest.from_file(str(app_path))
-    at.run(timeout=20)
+    at.run(timeout=30)
     assert not at.exception
     assert len(at.tabs) == 4
-    assert at.sidebar.selectbox[0].value == "UCS"
+    assert at.sidebar.selectbox[0].value == "A*"
+    assert at.sidebar.selectbox[1].value == "h_dakiya"
+
+    # Switching to Weighted A* reveals heuristic weight slider cleanly.
+    at.sidebar.selectbox[0].set_value("Weighted A*").run(timeout=30)
+    assert not at.exception
+    assert any("Heuristic weight" in s.label for s in at.sidebar.slider)
 
     # Switching to DLS reveals contextual depth slider and runs cleanly under cap.
-    at.sidebar.selectbox[0].set_value("DLS").run(timeout=20)
+    at.sidebar.selectbox[0].set_value("DLS").run(timeout=30)
     assert not at.exception
     assert any("DLS depth limit" in s.label for s in at.sidebar.slider)
 
     # Toggle the 3rd Custom Twist checkbox in sidebar and verify clean re-run.
     jammer_box = next(cb for cb in at.sidebar.checkbox if "3rd Custom Twist" in cb.label)
-    jammer_box.set_value(True).run(timeout=20)
+    jammer_box.set_value(True).run(timeout=30)
     assert not at.exception
 

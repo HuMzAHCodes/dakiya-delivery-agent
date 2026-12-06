@@ -253,3 +253,64 @@ Each statement follows:
 - *Formulated a unified multi-stop route-planning state space (`DeliveryState` with bitmask parcel tracking and toll-budget constraints) and implemented `BFS`, `UCS`, `DLS`, and `IDS` from scratch (`0` external graph libraries), cutting true terrain-and-toll tour cost by **`13.2%`** (`91 -> 79`) at an equal `38`-step length on a `33x33` stochastic grid.*
 - *Engineered iterative explicit-stack `DLS` and `IDS` with active-path cycle pruning (`on_path`) and `tracemalloc` memory/expansion guards, reducing peak heap allocation by **`73x–102x`** (`22.2–30.9 KB` vs. `2131.1–2259.8 KB` for `BFS`/`UCS`) while preventing `O(b^d)` UI stalls under a `20,000`-expansion budget.*
 - *Connected live Part B planners into a cached Streamlit + Three.js Mission Control interface (`LIVE` HUD status, contextual `DLS` depth slider, and Tab 1 telemetry), passing **`38/38` `pytest` unit/integration tests** and JS syntax validation.*
+
+---
+
+# Part V: Sprint 5 — Informed Heuristics (`h_dakiya`), `Greedy`, `A*`, `wA*` & Proofs
+
+## 18. Sprint 5 Engineering Achievements (Formula-Aligned)
+
+### 18.1 Custom Consistent MST Heuristic & Formal Verification ([search/heuristics.py](file:///d:/Courses/7th%20Semester/AI/Lab/OEL/search/heuristics.py))
+- **Designed** a custom multi-stop heuristic `h_dakiya` alongside two admissible baselines (`h_manhattan` nearest-stop scaled L1 and `h_farthest` farthest-stop scaled L1) plus an automated Prim's Minimum Spanning Tree solver (`_prim_mst_manhattan`), proving and empirically passing **`0` consistency violations and `0` admissibility violations across `136,600` distinct state-action edges** (`15,000` states / `43,723` edges on official `de0537b9` + `4,000` states each across `8` randomized stop configurations; `409,800` total edge checks across all `3` heuristics).
+- **Cut** optimal multi-stop state expansions on `de0537b9` by **`75.5%`** relative to uninformed `UCS` (`14,804 -> 3,631` nodes), **`59.6%`** relative to `A* (h_manhattan)` (`8,986 -> 3,631`), and **`41.8%`** relative to `A* (h_farthest)` (`6,241 -> 3,631`), while halving runtime vs. `UCS` (`759.16 ms -> 373.87 ms`) and peak traced heap (`2257.49 KiB -> 672.58 KiB`) at exact optimal tour cost **`79`**.
+- **Diagnosed and resolved** a subtle graph-theoretic consistency violation discovered by `check_consistency_empirical`: computing `MST({pos} U U)` placed `pos` as an internal Steiner hub of degree $\ge 2$ where a 1-cell move could shrink multiple tree edges simultaneously (`127` violations on `de0537b9`, dropping `h` by `2` on a `1`-cost move). Reformulating to $c_{\min} \cdot (\min_{u \in U} d_1(\text{pos}, u) + \text{MST}(U)) + \text{entry\_bonus}(U)$ cached per `delivered_mask` (`WeakKeyDictionary` + `_ProblemMeta`) restored strict edge consistency (`h(u) <= c(u, v) + h(v)`), eliminated per-expansion MST recomputation for $k \le 12$ stops, and reduced `A*` expansions further from `4,116` to **`3,631`**.
+
+### 18.2 From-Scratch Informed Search Suite & Shared Instrumentation ([search/informed.py](file:///d:/Courses/7th%20Semester/AI/Lab/OEL/search/informed.py), [search/_common.py](file:///d:/Courses/7th%20Semester/AI/Lab/OEL/search/_common.py))
+- **Refactored** `MemoryGuard`, `CellTrace`, `reconstruct_path`, and result builders out of [search/uninformed.py](file:///d:/Courses/7th%20Semester/AI/Lab/OEL/search/uninformed.py) into [search/_common.py](file:///d:/Courses/7th%20Semester/AI/Lab/OEL/search/_common.py), eliminating code duplication across all `7` Part B planners (`BFS`, `UCS`, `DLS`, `IDS`, `Greedy Best-First`, `A*`, `Weighted A*`).
+- **Implemented** from-scratch `greedy_best_first`, `astar`, `weighted_astar`, and `solve_informed` via a unified `_weighted_best_first` priority queue (`heapq` with tie-breaking on minimum `h(n)` and lazy-deletion `best_cost` pruning), maintaining zero external graph/pathfinding imports (verified by AST checks in [tests/test_search_informed.py](file:///d:/Courses/7th%20Semester/AI/Lab/OEL/tests/test_search_informed.py)).
+- **Quantified** the speed-vs-optimality frontier using `Weighted A*` (`f = g + w * h_dakiya`): at `w = 2.0`, state expansions dropped **`88.2%`** vs. `A*` (`3,631 -> 430` nodes, `373.87 ms -> 52.87 ms`) with zero optimality loss (`cost = 79`), while `w = 3.0` cut expansions to **`81` nodes** (`10.41 ms`) at a **`+6.33%`** suboptimal tour cost (`84` vs. `79`), and pure `Greedy Best-First` terminated in **`44` nodes** (`5.21 ms`) at a **`+27.85%`** penalty (`cost = 101`).
+
+### 18.3 Part B Benchmark Harness, Memory-Cap Suite & Live UI Integration ([experiments/exp_part_b.py](file:///d:/Courses/7th%20Semester/AI/Lab/OEL/experiments/exp_part_b.py), `ui/`)
+- **Built** a reproducible Part B benchmark suite ([experiments/exp_part_b.py](file:///d:/Courses/7th%20Semester/AI/Lab/OEL/experiments/exp_part_b.py)) producing stamped CSV/Markdown tables ([part_b_search_comparison.csv](file:///d:/Courses/7th%20Semester/AI/Lab/OEL/outputs/part_b/part_b_search_comparison.csv), [heuristic_admissibility_consistency.csv](file:///d:/Courses/7th%20Semester/AI/Lab/OEL/outputs/part_b/heuristic_admissibility_consistency.csv), [ids_vs_astar_memory.csv](file:///d:/Courses/7th%20Semester/AI/Lab/OEL/outputs/part_b/ids_vs_astar_memory.csv)) and a 3-panel visual benchmark ([part_b_search_comparison.png](file:///d:/Courses/7th%20Semester/AI/Lab/OEL/outputs/part_b/part_b_search_comparison.png)).
+- **Demonstrated** linear-space `IDS` survivability under a strict **`20.0 KiB`** heap cap on a solvable 1-stop `de0537b9` subproblem (`(9, 4) -> (3, 10)`): both `UCS` (`20.45 KiB`) and `A* (h_manhattan)` (`20.23 KiB`) aborted with `memory_limit_exceeded`, whereas `IDS` completed within budget at **`15.12 KiB`** (`14,445` expansions, `cost = 32`).
+- **Upgraded** the Streamlit Mission Control dashboard ([ui/state.py](file:///d:/Courses/7th%20Semester/AI/Lab/OEL/ui/state.py), [sidebar_controls.py](file:///d:/Courses/7th%20Semester/AI/Lab/OEL/ui/components/sidebar_controls.py), [ui/payloads.py](file:///d:/Courses/7th%20Semester/AI/Lab/OEL/ui/payloads.py), [ui/app.py](file:///d:/Courses/7th%20Semester/AI/Lab/OEL/ui/app.py)) to default to live `A* (h_dakiya)`, added contextual `Heuristic` (`h_dakiya`, `h_farthest`, `h_manhattan`) and `Heuristic weight (w)` (`1.2–3.0`) controls, and auto-rendered a `@st.cache_data` **Live Part B Comparison Table** in Tab 1—passing **`45/45` `pytest` unit/integration and `AppTest` UI checks** (`46.65s`, `0` failures, `0` skipped).
+
+---
+
+## 19. Sprint 5 Technical Architecture, Challenges & Measured Metrics
+
+### 19.1 Engineering Decisions & Challenges Solved
+| Challenge / Decision | Solution Implemented | Alternative Rejected | Constraint / Trade-Off Solved |
+| :--- | :--- | :--- | :--- |
+| **Steiner-Hub Consistency Bug in MST Heuristic** | Separated `min_{u in U} d1(pos, u)` from precomputed `MST(U)` per bitmask | Including `pos` inside Prim's MST (`MST({pos} U U)`) | Eliminated `127` edge-consistency violations caused by `pos` having degree $\ge 2$ in the tree; guarantees `h(u) <= c(u, v) + h(v)` on both regular and parcel-pickup transitions while tightening lower bounds (`4,116 -> 3,631` expansions). |
+| **Stop-Entry Cost Lower Bound** | Added `extra_entry(u) = (terrain(u) - c_min) + toll(u) + jammer(u)` over unique remaining stop coords | Pure Manhattan / MST distance only | Captures non-road stop terrain, toll gate fees, and static jammer stabilization cost without overestimating (`0` admissibility violations across all `9` audit grids); exact cancellation across pickup edge `(u -> v)` preserves consistency. |
+| **Shared Tie-Breaking & State Re-Opening** | Unified `_weighted_best_first` using heap key `(g + w*h, h, tie_id, g, state)` and lazy-deletion `best_cost` check | Separate loops for `A*` and `wA*` or greedy closed-on-push | Avoids duplicate solver maintenance, breaks plateau ties toward lower `h` (straight toward stops), and preserves bounded `w`-suboptimality (`cost <= w * opt`) for `w > 1`. |
+| **UI Heuristic & Live Table Responsiveness** | Exposed `Weighted A*` alongside `Heuristic` and `w` slider; isolated `@st.cache_data` for `_cached_part_b_comparison` keyed by instance state only | Re-running all 7 planners on every planner dropdown change | Changing `A*`/`Weighted A*`/`Greedy`/`DLS` in the sidebar hits cache instantaneously for the comparison table while updating 3D frontier metrics live. |
+
+### 19.2 Measured Official Benchmark Metrics (`de0537b9`, `exp_part_b.py`)
+| Planner | Heuristic | Weight `w` | Solved | Cost | Opt Gap vs `UCS` | Steps | Nodes Expanded | Runtime (ms) | Peak Mem (KiB) | Toll Used |
+| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **`BFS`** | `-` | `-` | `True` | `91` | `+15.19%` | `38` | `14,618` | `828.86` | `2133.41` | `5 / 8` |
+| **`UCS`** | `-` | `-` | `True` | `79` | `0.00%` | `38` | `14,804` | `759.16` | `2257.49` | `5 / 8` |
+| **`DLS` (`d<=25`)** | `-` | `-` | `False` | `—` | `—` | `—` | `20,000` | `1668.50` | `30.85` | `—` |
+| **`IDS` (`max=60`)** | `-` | `-` | `False` | `—` | `—` | `—` | `20,000` | `1603.36` | `22.21` | `—` |
+| **`Greedy Best-First`** | `h_dakiya` | `-` | `True` | `101` | `+27.85%` | `40` | `44` | `5.21` | `28.38` | `6 / 8` |
+| **`A*`** | `h_manhattan` | `1.0` | `True` | `79` | `0.00%` | `38` | `8,986` | `943.74` | `1480.87` | `5 / 8` |
+| **`A*`** | `h_farthest` | `1.0` | `True` | `79` | `0.00%` | `40` | `6,241` | `596.14` | `1180.30` | `1 / 8` |
+| **`A*`** | **`h_dakiya`** | **`1.0`** | **`True`** | **`79`** | **`0.00%`** | **`38`** | **`3,631`** | **`373.87`** | **`672.58`** | **`5 / 8`** |
+| **`Weighted A*`** | `h_dakiya` | `1.25` | `True` | `79` | `0.00%` | `38` | `2,421` | `252.46` | `596.63` | `5 / 8` |
+| **`Weighted A*`** | `h_dakiya` | `1.5` | `True` | `79` | `0.00%` | `38` | `1,517` | `183.37` | `336.65` | `5 / 8` |
+| **`Weighted A*`** | `h_dakiya` | `2.0` | `True` | `79` | `0.00%` | `38` | `430` | `52.87` | `114.51` | `5 / 8` |
+| **`Weighted A*`** | `h_dakiya` | `3.0` | `True` | `84` | `+6.33%` | `38` | `81` | `10.41` | `28.48` | `8 / 8` |
+
+### 19.3 Explicitly Unquantified Items (Sprint 5)
+- **Live Chrome WebGL UI Render & Frame Rate:** Headless browser verification against `http://localhost:8502` could not attach because Chrome remote debugging (`DevToolsActivePort`) was unavailable on the workstation (`ENOENT`); visual inspection of the `A*` (`h_dakiya`) frontier wave, `Weighted A*` slider transition, and Tab 1 table in a live browser remains *unquantified* (verified instead via Streamlit `AppTest` and payload schema tests in `tests/test_ui_payloads.py`).
+- **Exhaustive All-State `h*(s)` on Full `de0537b9`:** Empirical admissibility verified `h(s) <= h*(s)` along the complete optimal `UCS` trajectory plus mathematical consistency guarantees (`h(goal) == 0` and edge consistency verified across `15,000` reachable states / `43,723` edges on `de0537b9` and `32,000` states / `92,877` edges across `rand_0`..`rand_7`); running separate full `UCS` from every arbitrary reachable `(r, c, mask, budget)` tuple was not executed (*unquantified*).
+
+---
+
+## 20. Sprint 5 ATS-Friendly Resume Bullets
+
+- *Designed a provably admissible and consistent multi-stop routing heuristic (`h_dakiya`) pairing Prim's Minimum Spanning Tree over undelivered stops (`MST(U)`) with exact stop-entry terrain, toll, and jammer lower bounds—resolving a `127`-edge Steiner-hub consistency anomaly and cutting `A*` state expansions by **`75.5%`** vs. `UCS` (`14,804 -> 3,631`) and **`59.6%`** vs. Manhattan `A*` (`8,986 -> 3,631`) with `0` violations across `136,600` audited state-action edges per heuristic.*
+- *Engineered from-scratch `Greedy Best-First`, `A*`, and `Weighted A*` planners (`0` external pathfinding libraries) with shared `tracemalloc` memory guards and parameterized optimality-gap benchmarking, demonstrating an **`88.2%` node reduction** at `w = 2.0` (`3,631 -> 430` nodes, `0.00%` cost penalty) and quantifying exact **`+6.33%`** (`w = 3.0`, `81` nodes) to **`+27.85%`** (`Greedy`, `44` nodes) suboptimality trade-offs.*
+- *Benchmarked space-vs-time completeness under a strict **`20.0 KiB`** heap budget where `IDS` succeeded (`15.12 KiB`, `14,445` nodes) while `UCS` and `A*` terminated on `memory_limit_exceeded`, and surfaced live heuristic/weight controls and cached comparison tables inside a Streamlit + Three.js Mission Control UI (**`45/45` passing `pytest` tests**).*

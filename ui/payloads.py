@@ -9,7 +9,14 @@ from collections import deque
 from typing import Any
 
 import config
-from search import DeliverySearchProblem, SearchResult, UNINFORMED_ALGORITHMS, solve_uninformed
+from search import (
+    INFORMED_ALGORITHMS,
+    UNINFORMED_ALGORITHMS,
+    DeliverySearchProblem,
+    SearchResult,
+    solve_informed,
+    solve_uninformed,
+)
 from world import Instance, generate_twists
 
 SCHEMA_VERSION: str = "1.0"
@@ -100,20 +107,30 @@ def run_live_planner(
     instance: Instance,
     algorithm: str,
     dls_depth_limit: int = 25,
+    heuristic: str = "h_dakiya",
+    wa_weight: float = 1.5,
     max_expansions: int = UI_TREE_SEARCH_MAX_EXPANSIONS,
 ) -> SearchResult | None:
     """Execute the selected Part B planner if implemented, else return None for preview."""
-    if algorithm not in UNINFORMED_ALGORITHMS:
-        return None
-    problem = DeliverySearchProblem(instance)
-    tree_cap = max_expansions if algorithm in ("DLS", "IDS") else None
-    return solve_uninformed(
-        algorithm=algorithm,
-        problem=problem,
-        depth_limit=int(dls_depth_limit),
-        max_depth=60,
-        max_expansions=tree_cap,
-    )
+    if algorithm in UNINFORMED_ALGORITHMS:
+        problem = DeliverySearchProblem(instance)
+        tree_cap = max_expansions if algorithm in ("DLS", "IDS") else None
+        return solve_uninformed(
+            algorithm=algorithm,
+            problem=problem,
+            depth_limit=int(dls_depth_limit),
+            max_depth=60,
+            max_expansions=tree_cap,
+        )
+    if algorithm in INFORMED_ALGORITHMS:
+        problem = DeliverySearchProblem(instance)
+        return solve_informed(
+            problem=problem,
+            algorithm=algorithm,
+            heuristic=heuristic,
+            weight=float(wa_weight),
+        )
+    return None
 
 
 def build_scene_payload(
@@ -130,6 +147,8 @@ def build_scene_payload(
     rival_lookahead: list[tuple[int, int]] | None = None,
     search_result: SearchResult | None = None,
     dls_depth_limit: int = 25,
+    heuristic: str = "h_dakiya",
+    wa_weight: float = 1.5,
 ) -> dict[str, Any]:
     """Serialize the city, twists, search trace, and timeline for Three.js.
 
@@ -147,6 +166,8 @@ def build_scene_payload(
         rival_lookahead: Optional rival predicted ``(row, col)`` path.
         search_result: Optional completed ``SearchResult`` from ``search/``.
         dls_depth_limit: Depth limit used when running live ``DLS``.
+        heuristic: Heuristic identifier used by informed search planners.
+        wa_weight: Weight multiplier used by ``Weighted A*``.
 
     Returns:
         JSON-serializable dictionary matching ``schema_version == "1.0"``.
@@ -159,11 +180,13 @@ def build_scene_payload(
         is_preview = False
         expanded_cells = [[r, c] for r, c in expanded_order]
         path_cells = [[r, c] for r, c in planned_path]
-    elif algorithm in UNINFORMED_ALGORITHMS:
+    elif algorithm in UNINFORMED_ALGORITHMS or algorithm in INFORMED_ALGORITHMS:
         live_result = run_live_planner(
             instance=instance,
             algorithm=algorithm,
             dls_depth_limit=dls_depth_limit,
+            heuristic=heuristic,
+            wa_weight=wa_weight,
         )
         assert live_result is not None
         is_preview = False
@@ -246,6 +269,8 @@ def build_scene_payload(
         },
         "search": {
             "algorithm": algorithm,
+            "heuristic": heuristic if algorithm in INFORMED_ALGORITHMS else None,
+            "weight": float(wa_weight) if algorithm == "Weighted A*" else None,
             "is_preview": is_preview,
             "show_wave": show_search_wave,
             "expanded_order": expanded_cells,

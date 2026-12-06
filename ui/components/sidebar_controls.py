@@ -5,7 +5,9 @@ import streamlit as st
 from ui.state import reset_to_official_defaults
 from world import Instance
 
-ALGORITHMS: list[str] = ["A*", "Greedy Best-First", "UCS", "IDS", "DLS", "BFS"]
+ALGORITHMS: list[str] = ["A*", "Weighted A*", "Greedy Best-First", "UCS", "IDS", "DLS", "BFS"]
+HEURISTICS: list[str] = ["h_dakiya", "h_farthest", "h_manhattan"]
+INFORMED_UI_ALGORITHMS: tuple[str, ...] = ("A*", "Weighted A*", "Greedy Best-First")
 
 
 def render_sidebar_controls(base_instance: Instance) -> None:
@@ -24,7 +26,26 @@ def render_sidebar_controls(base_instance: Instance) -> None:
             help="Select the from-scratch search algorithm to visualize.",
         )
 
-        if st.session_state.get("ui_algorithm") == "DLS":
+        active_algo = st.session_state.get("ui_algorithm")
+        if active_algo in INFORMED_UI_ALGORITHMS:
+            st.selectbox(
+                "Heuristic",
+                options=HEURISTICS,
+                key="ui_heuristic",
+                help="Select h_dakiya (MST+entry bound), h_farthest, or h_manhattan.",
+            )
+
+        if active_algo == "Weighted A*":
+            st.slider(
+                "Heuristic weight (w)",
+                min_value=1.2,
+                max_value=3.0,
+                step=0.05,
+                key="ui_wa_weight",
+                help="Weight w in f(n) = g(n) + w * h(n). Values > 1 trade optimality for speed.",
+            )
+
+        if active_algo == "DLS":
             st.slider(
                 "DLS depth limit",
                 min_value=5,

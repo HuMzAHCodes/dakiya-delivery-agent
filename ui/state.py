@@ -11,7 +11,9 @@ from world import Instance, load_instance
 class UIControlsState:
     """Current user-selected parameters in the Streamlit sidebar."""
 
-    algorithm: str = "UCS"
+    algorithm: str = "A*"
+    heuristic: str = "h_dakiya"
+    wa_weight: float = 1.5
     dls_depth_limit: int = 25
     slip_probability: float = 0.22
     tolls_enabled: bool = config.TOLLS_ENABLED
@@ -30,7 +32,9 @@ def init_session_state(session_state: Any, base_instance: Instance) -> None:
         base_instance: The default instance loaded from ``config.py``.
     """
     defaults: dict[str, Any] = {
-        "ui_algorithm": "UCS",
+        "ui_algorithm": "A*",
+        "ui_heuristic": "h_dakiya",
+        "ui_wa_weight": 1.5,
         "ui_dls_depth_limit": 25,
         "ui_slip_probability": float(base_instance.slip_probability),
         "ui_tolls_enabled": bool(config.TOLLS_ENABLED),
@@ -46,6 +50,7 @@ def init_session_state(session_state: Any, base_instance: Instance) -> None:
 
 def reset_to_official_defaults(session_state: Any, base_instance: Instance) -> None:
     """Restore sidebar overrides back to the official ``config.py`` values."""
+    session_state["ui_wa_weight"] = 1.5
     session_state["ui_dls_depth_limit"] = 25
     session_state["ui_slip_probability"] = float(base_instance.slip_probability)
     session_state["ui_tolls_enabled"] = bool(config.TOLLS_ENABLED)
