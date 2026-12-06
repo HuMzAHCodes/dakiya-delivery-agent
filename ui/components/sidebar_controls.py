@@ -66,6 +66,11 @@ def render_sidebar_controls(base_instance: Instance) -> None:
             help="Simulate real slips, wind drift, jammer zones, and dynamic A* replanning.",
         )
         if st.session_state.get("ui_live_simulation", True):
+            st.checkbox(
+                "Enable live Interceptor rival",
+                key="ui_enable_rival",
+                help="Run Alpha-Beta pursuit by the Interceptor unit during the live simulation.",
+            )
             st.number_input(
                 "Simulation seed",
                 min_value=0,

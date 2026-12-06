@@ -16,6 +16,8 @@ import numpy as np
 import pandas as pd
 import streamlit as st
 
+import config
+from game import benchmark_minimax_vs_alphabeta, chebyshev_distance
 from search import (
     DeliverySearchProblem,
     INFORMED_ALGORITHMS,
@@ -146,6 +148,7 @@ def _cached_stochastic_simulation(
     wind_enabled: bool,
     wind_direction: tuple[int, int],
     third_twist_enabled: bool,
+    enable_rival: bool,
     sim_seed: int,
     terrain_items: tuple[tuple[str, int], ...],
     start: tuple[int, int],
@@ -167,6 +170,48 @@ def _cached_stochastic_simulation(
         instance=_instance,
         seed=int(sim_seed),
         initial_plan=_initial_plan,
+        enable_rival=bool(enable_rival),
+    )
+
+
+@st.cache_data(show_spinner=False)
+def _cached_part_c_pruning_benchmark(
+    _instance: Instance,
+    instance_id: str,
+    agent_pos: tuple[int, int],
+    rival_pos: tuple[int, int],
+    delivered_mask: int,
+    budget_left: int,
+    max_depth: int,
+) -> pd.DataFrame:
+    """Compare Minimax vs Alpha-Beta node counts across depths 2..max_depth."""
+    del instance_id
+    depths = list(range(2, max(2, int(max_depth)) + 1))
+    rows = benchmark_minimax_vs_alphabeta(
+        _instance,
+        agent_pos=agent_pos,
+        rival_pos=rival_pos,
+        delivered_mask=int(delivered_mask),
+        budget_left=int(budget_left),
+        depths=depths,
+    )
+    return pd.DataFrame(
+        [
+            {
+                "Depth": row["depth"],
+                "Minimax Score": round(float(row["minimax_score"]), 2),
+                "Alpha-Beta Score": round(float(row["alphabeta_score"]), 2),
+                "Optimal Match": "Identical" if row["scores_match"] else "Mismatch",
+                "Minimax Nodes": row["minimax_nodes"],
+                "Alpha-Beta Nodes": row["alphabeta_nodes"],
+                "Nodes Saved": row["nodes_saved"],
+                "Pruning (%)": round(float(row["pruning_pct"]), 2),
+                "Cutoffs": row["cutoffs"],
+                "Minimax (ms)": row["minimax_ms"],
+                "Alpha-Beta (ms)": row["alphabeta_ms"],
+            }
+            for row in rows
+        ]
     )
 
 
@@ -255,6 +300,7 @@ def main() -> None:
     )
 
     live_sim_enabled = bool(st.session_state.get("ui_live_simulation", True))
+    enable_rival = bool(st.session_state.get("ui_enable_rival", True))
     sim_seed = int(st.session_state.get("ui_sim_seed", 42))
     sim_initial_plan = (
         search_result
@@ -272,6 +318,7 @@ def main() -> None:
             bool(st.session_state["ui_wind_enabled"]),
             active_instance.wind_direction,
             bool(st.session_state["ui_third_twist_enabled"]),
+            enable_rival,
             sim_seed,
             tuple(sorted(active_instance.terrain_cost.items())),
             active_instance.start,
@@ -394,10 +441,90 @@ def main() -> None:
             st.dataframe(terrain_df, use_container_width=True, hide_index=True)
 
     with tab_rival:
+        st.subheader("Part C — 11x11 Tactical Duel & Alpha-Beta Pruning")
+        st.caption(f"Stamp: `{config.STAMP}` | Instance: `{active_instance.instance_id}`")
+
+        tactical_agent = active_instance.start
+        tactical_rival = (
+            min(active_instance.grid_size - 1, active_instance.start[0] + 3),
+            min(active_instance.grid_size - 1, active_instance.start[1] + 4),
+        )
+        tactical_mask = 0
+        tactical_budget = int(active_instance.toll_budget)
+        if not active_instance.is_free(tactical_rival):
+            for nr in range(max(0, tactical_agent[0] - 4), min(active_instance.grid_size, tactical_agent[0] + 5)):
+                found = False
+                for nc in range(max(0, tactical_agent[1] - 4), min(active_instance.grid_size, tactical_agent[1] + 5)):
+                    if active_instance.is_free((nr, nc)) and (nr, nc) != tactical_agent:
+                        tactical_rival = (nr, nc)
+                        found = True
+                        break
+                if found:
+                    break
+
+        if sim_result is not None:
+            for frame in sim_result.frames:
+                if chebyshev_distance(frame.agent, frame.rival) <= 10:
+                    tactical_agent = frame.agent
+                    tactical_rival = frame.rival
+                    delivered_set = set(frame.delivered)
+                    tactical_mask = sum(
+                        (1 << idx)
+                        for idx, s in enumerate(active_instance.delivery_stops)
+                        if s in delivered_set
+                    )
+                    tactical_budget = frame.budget_left
+                    break
+
+        outcome_label = "Simulation Off"
+        if sim_result is not None:
+            if not enable_rival:
+                outcome_label = "Solo Rollout (Rival Off)"
+            elif sim_result.captured:
+                outcome_label = f"Intercepted (Step {sim_result.steps_taken})"
+            elif sim_result.success:
+                outcome_label = "Delivered Safely"
+            else:
+                outcome_label = "Route Failed"
+
+        r1, r2, r3, r4 = st.columns(4)
+        r1.metric("Rival Type", str(active_instance.adversary).title())
+        r2.metric("Search Depth (Plies)", int(active_instance.adversary_search_depth))
+        r3.metric("Live Duel Outcome", outcome_label)
+        r4.metric(
+            "Lookahead PV Waypoints",
+            len(sim_result.rival_lookahead) if sim_result is not None else 0,
+        )
+
+        pruning_df = _cached_part_c_pruning_benchmark(
+            active_instance,
+            active_instance.instance_id,
+            tactical_agent,
+            tactical_rival,
+            tactical_mask,
+            tactical_budget,
+            int(active_instance.adversary_search_depth),
+        )
+        st.caption(
+            f"11x11 Tactical Snapshot — Dakiya `{tactical_agent}` vs Interceptor `{tactical_rival}` "
+            f"| Delivered stops bitmask `{tactical_mask}`"
+        )
+        st.dataframe(pruning_df, use_container_width=True, hide_index=True)
+
+        if not pruning_df.empty:
+            st.bar_chart(
+                pruning_df.set_index("Depth")[["Minimax Nodes", "Alpha-Beta Nodes"]],
+                use_container_width=True,
+            )
+
+        if sim_result is not None and sim_result.rival_lookahead:
+            st.caption(
+                "Latest Interceptor Alpha-Beta Principal Variation: "
+                + " -> ".join(f"`{pos}`" for pos in sim_result.rival_lookahead)
+            )
         st.info(
-            f"Rival type: **{active_instance.adversary}** "
-            f"(search depth {active_instance.adversary_search_depth}). "
-            "Minimax / Alpha-Beta traces and 30-game tournament CIs will appear here once `game/` is built."
+            "Sprint 08 will add 4-feature weighted evaluation grid search and the 30-game "
+            "Win/Draw/Loss tournament with 95% confidence intervals and match replay."
         )
 
     with tab_llm:

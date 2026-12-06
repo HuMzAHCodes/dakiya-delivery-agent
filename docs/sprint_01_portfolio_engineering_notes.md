@@ -366,3 +366,54 @@ Each statement follows:
 - *Engineered a closed-loop stochastic gridworld simulator (`StochasticSimulator`) modeling orthogonal slip deflection, secondary `1`-cell wind drift, Signal Jammer `2x` slip amplification, and toll-budget constraints with live `A*` (`h_dakiya`) replanning—quantifying a **`+115.2%`** cost overhead (`79 -> 170`, `29` replans) at `slip=0.22` and **`+669.6%`** (`79 -> 608`, `136` replans) at `slip=0.50` on a `33x33` multi-stop city.*
 - *Eliminated redundant problem-grid allocations, Prim MST cache rebuilds, and `tracemalloc` overhead during mid-run replanning via `initial_state` solver reuse and configurable `MemoryGuard` tracing, accelerating closed-loop stochastic simulation test execution by **`2.47x`** (`112.55s -> 45.53s`, `59.5%` reduction) with exact toll-budget conservation.*
 - *Integrated live stochastic simulation seeds, 6-metric rollout telemetry, and real-time Three.js HUD event cues (`replanRing` beacon, slip wobble, wind bank, and `[SLIP/WIND/REPLAN/JAM]` tags) into Streamlit Mission Control, passing **`51/51` `pytest` tests** and JS syntax checks.*
+
+---
+
+# Part VII — Sprint 7: `11x11` Reduced Game, Interceptor AI, Minimax & Alpha-Beta (`part-c/minimax-alphabeta`)
+
+## 24. Architectural & Engineering Decisions
+
+### 24.1 `11x11` Bounded Tactical Game & Distant Close-In (`game/reduced_game.py`)
+* **Spatial State-Space Reduction:** Bounded full-grid adversarial search (`33x33` = `1,089` cells on `de0537b9`) into an **`11x11` (`121`-cell, `88.9%` grid reduction)** midpoint-anchored tactical window via `compute_tactical_window` (`_bounded_axis_span`), guaranteeing simultaneous containment of `agent_pos` and `rival_pos` whenever `chebyshev_distance(agent_pos, rival_pos) <= 10`.
+* **Two-Phase Pursuit Close-In:** Resolved initial deployment separation beyond tactical range (step 0 on `de0537b9`: `start=(9, 4)` vs spawn `(16, 16)`, column gap `12 > 10`) by pairing obstacle-aware `bfs_next_step` pursuit + BFS preview lookahead when `chebyshev_distance > 10` with seamless handoff into full `alpha_beta_decision` once inside the `11x11` window.
+* **Ply Semantics & Zero-Sum Transition Rules:** Modeled `adversary_search_depth = 3` as alternating half-move plies (`Rival -> Dakiya -> Rival`) with 4 cardinal moves plus legal `Stay` (preventing forced ping-pong oscillations while keeping branching bounded for future `30`-game tournaments). Enforced terminal capture (`-10,000.0 + ply`) vs all-stops parcel delivery (`+10,000.0 - ply`), toll-budget checks on `MAX`, and a 5-term `default_evaluate_state` baseline (`eval_fn` injection interface preserved for Sprint 08 weighted feature tuning).
+
+### 24.2 From-Scratch Minimax, Alpha-Beta & Domain Move Ordering (`game/adversarial.py`)
+* **Exact Search & Optimal Equivalence:** Implemented zero-dependency `minimax_decision` and `alpha_beta_decision` from scratch, verified across `MAX` and `MIN` roots (both move-ordered and unordered) to return **identical optimal root minimax values** (`math.isclose(..., rel_tol=1e-9)`).
+* **Asymmetric Domain Move Ordering (`order_moves`):** Designed role-specific child ordering with deterministic `(row, col)` tie-breaking to trigger early beta/alpha cutoffs:
+  - **`MAX` (Dakiya):** Immediate undelivered stop delivery → motion over `Stay` → obstacle-aware `bfs_distance_map` progress to active target stop → wider Interceptor Manhattan separation → lower terrain cost.
+  - **`MIN` (Interceptor):** Immediate capture (`cand == agent_pos`) → Manhattan closure on Dakiya → corridor interception (minimizing `bfs_distance_map` to Dakiya's target stop) → motion over `Stay`.
+* **Principal Variation Extraction:** Collected `pv_actions` and `rival_lookahead` tuples (`(rival_pos, move_1, ...)` along the optimal adversarial line) alongside exact node evaluations, leaf evaluations, and cutoff counts.
+
+### 24.3 BFS Map Reuse & Backward-Compatible Simulator/UI Integration (`world/simulator.py`, `ui/`)
+* **Precomputed Static Map Caching (Optimization):** Avoided redundant per-node full-grid BFS rebuilds inside Minimax/Alpha-Beta subtrees by precomputing `build_cost_map_vectorized` and per-stop `bfs_distance_map` arrays once in `make_interceptor_policy` and reusing them via `ReducedGameContext.from_positions(...)` for **`O(1)` tactical leaf distance lookups** (enabling `benchmark_minimax_vs_alphabeta` depth-3 search in **`0.419 ms`**).
+* **Non-Breaking Simulator & UI Hook:** Extended `StochasticSimulator` with `enable_rival: bool = False` (leaving Sprint 06 solo regression baselines untouched), added pre-move collision and post-delivery termination guards, exposed `"Enable live Interceptor rival"` in `ui/components/sidebar_controls.py` (`default=True` via `ui/state.py`), fed real `rival_lookahead` waypoints through `ui/payloads.py`, and upgraded Tab 2 (`Rival & Tournament (Part C)`) in `ui/app.py` with live duel status and a Minimax vs Alpha-Beta pruning table + chart across depths `2..adversary_search_depth`.
+
+---
+
+## 25. Quantified Outcomes & Explicit Scope (Sprint 7)
+
+### 25.1 Minimax vs Alpha-Beta Pruning Benchmark (`de0537b9`, Snapshot `(7, 5)` vs `(14, 15)`)
+| Search Depth (Plies) | Minimax Score | Alpha-Beta Score | Optimal Match | Minimax Nodes | Alpha-Beta Nodes | Nodes Saved | Pruning (%) | Cutoffs | Minimax Time (ms) | Alpha-Beta Time (ms) |
+| :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **`2`** | `-0.50` | `-0.50` | Identical | `17` | `11` | `6` | **`35.29%`** | `6` | `0.309` | `0.194` |
+| **`3`** | `-2.00` | `-2.00` | Identical | `62` | `28` | `34` | **`54.84%`** | `12` | `0.799` | `0.419` |
+
+*(Depth-3 Alpha-Beta reduced node evaluations by `54.84%` and execution latency by `47.6%` (`0.799 ms -> 0.419 ms`) while preserving exact root utility `-2.00`.)*
+
+### 25.2 Live Stochastic + Interceptor Rollout (`de0537b9`, `seed=42`, `slip=0.22`, `wind=True`)
+* **Deterministic Route Vulnerability Under Adversarial Pursuit:** Running `StochasticSimulator(inst, enable_rival=True).run(rng=42)` against deterministic `A* (h_dakiya)` resulted in **capture at `(4, 11)` on step `19`** (`total_cost=55.0`, `slips=5`, `wind_pushes=1`, `replans=6`, `lookahead=((5, 11), (4, 11))`) — empirically demonstrating that deterministic shortest-path planning without adversary awareness leads directly into Interceptor corridors and motivating Sprint 08's tuned 4-feature evaluation function.
+* **Test Verification:** `tests/test_game_search.py` + `tests/test_ui_payloads.py` passed **`15/15` in `33.61s`** (including Streamlit `AppTest` verification of the Tab 2 metrics and rival checkbox); full repository regression suite passed **`60/60` in `59.98s`** (`0` failures, `0` skipped).
+
+### 25.3 Explicitly Unquantified Items (Sprint 7)
+- **30-Game Win/Draw/Loss Rates & Weight Tuning Delta:** Multi-game win/draw/loss rates with `95%` confidence intervals and baseline-vs-tuned evaluation grid search belong to Sprint 08 (`game/evaluation.py`, `game/tournament.py`) and are currently **unquantified**.
+- **Move-Ordered vs Unordered Alpha-Beta Ablation Table:** `tests/test_game_search.py` asserts `ab_ordered.nodes_evaluated <= ab_unordered.nodes_evaluated` and identical root utilities across depths `2` and `3`, but exact node-reduction percentages attributable solely to `order_moves` vs raw unordered Alpha-Beta were not separately tabulated (**unquantified**).
+- **Live Chrome WebGL Visual Inspection:** Moving crimson Interceptor animation and dashed red `rival_lookahead` path rendering were verified via payload schema assertions and Streamlit `AppTest` (`60/60`), whereas live interactive Chrome WebGL playback remains **unquantified**.
+
+---
+
+## 26. Sprint 7 ATS-Friendly Resume Bullets
+
+- *Architected a bounded **`11x11`** two-player zero-sum reduced game (`88.9%` grid reduction from `33x33` = `1,089` cells to `121` tactical cells) with obstacle-aware BFS close-in pursuit and precomputed target-distance caching, cutting depth-3 adversarial lookahead latency to **`0.419 ms`** for real-time closed-loop simulation.*
+- *Implemented from-scratch Minimax and Alpha-Beta pruning with asymmetric capture/corridor-cut move ordering and Principal Variation extraction, matching exact optimal root utilities (`1e-9` tolerance) while pruning **`35.29%`** of nodes at depth `2` (`17 -> 11`) and **`54.84%`** at depth `3` (`62 -> 28`) across `12` branch cutoffs.*
+- *Integrated active Alpha-Beta Interceptor pursuit and Tab 2 pruning telemetry into `StochasticSimulator` and Streamlit/Three.js Mission Control—demonstrating naive deterministic `A*` capture at step `19` (`seed=42`, `slip=0.22`) and passing **`60/60` `pytest` regression checks**.*

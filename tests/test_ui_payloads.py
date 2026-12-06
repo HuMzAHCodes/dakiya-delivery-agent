@@ -149,8 +149,24 @@ def test_build_scene_payload_wires_live_stochastic_simulation():
 
     assert payload["simulation"]["mode"] == "live_stochastic"
     assert len(payload["simulation"]["timeline"]) == len(sim_res.frames)
+    assert len(payload["simulation"]["rival_lookahead"]) >= 2
     assert any(
         f["slipped"] or f["wind_pushed"] or f["replanned"]
         for f in payload["simulation"]["timeline"]
     )
+    # Rival units should actively move away from their initial spawn during live rollouts.
+    rival_positions = {tuple(f["rival"]) for f in payload["simulation"]["timeline"]}
+    assert len(rival_positions) > 1
+
+
+def test_streamlit_rival_tab_displays_pruning_metrics():
+    from streamlit.testing.v1 import AppTest
+
+    app_path = Path(__file__).resolve().parent.parent / "ui" / "app.py"
+    at = AppTest.from_file(str(app_path))
+    at.run(timeout=30)
+    assert not at.exception
+    assert any("Enable live Interceptor rival" in cb.label for cb in at.sidebar.checkbox)
+    assert any(m.label == "Live Duel Outcome" for m in at.metric)
+    assert any(m.label == "Lookahead PV Waypoints" for m in at.metric)
 

@@ -148,13 +148,23 @@ class StochasticSimulator:
         rival_policy: RivalPolicyFn | None = None,
         max_steps: int | None = None,
         initial_rival_pos: tuple[int, int] | None = None,
+        *,
+        enable_rival: bool = False,
     ) -> None:
         self.instance = instance
         self._cached_problem: "DeliverySearchProblem | None" = None
         self.planner_fn: PlannerFn = (
             planner_fn if planner_fn is not None else self._default_cached_plan
         )
-        self.rival_policy: RivalPolicyFn | None = rival_policy
+        if rival_policy is not None:
+            self.rival_policy: RivalPolicyFn | None = rival_policy
+        elif enable_rival and instance.adversary == "interceptor":
+            from game.adversarial import make_interceptor_policy
+
+            self.rival_policy = make_interceptor_policy(instance)
+        else:
+            self.rival_policy = None
+        self.enable_rival: bool = self.rival_policy is not None
         self.max_steps: int = (
             int(max_steps)
             if max_steps is not None
@@ -474,21 +484,26 @@ class StochasticSimulator:
             step_cost = terrain_val + step_toll + jam_cost
             cumulative_cost += step_cost
 
-            rival_pos, rival_lookahead = self._advance_rival(
-                agent_pos=final_pos,
-                rival_pos=rival_pos,
-                delivered_mask=delivered_mask,
-                budget_left=budget_left,
-                latest_lookahead=rival_lookahead,
-            )
-            captured = self.rival_policy is not None and final_pos == rival_pos
+            all_done = delivered_mask == self._all_stops_mask
+            if self.rival_policy is not None and final_pos == rival_pos:
+                captured = True
+            elif all_done:
+                captured = False
+            else:
+                rival_pos, rival_lookahead = self._advance_rival(
+                    agent_pos=final_pos,
+                    rival_pos=rival_pos,
+                    delivered_mask=delivered_mask,
+                    budget_left=budget_left,
+                    latest_lookahead=rival_lookahead,
+                )
+                captured = self.rival_policy is not None and final_pos == rival_pos
 
             pos = final_pos
             executed_path.append(pos)
 
             replanned = False
             replan_failed_reason: str | None = None
-            all_done = delivered_mask == self._all_stops_mask
 
             if not all_done and not captured:
                 deviated = (pos != expected_next) or slipped or wind_pushed

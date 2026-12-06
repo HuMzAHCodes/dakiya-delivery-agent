@@ -137,9 +137,11 @@ def run_live_simulation(
     instance: Instance,
     seed: int = 42,
     initial_plan: SearchResult | None = None,
+    *,
+    enable_rival: bool = True,
 ) -> SimulationResult:
     """Execute closed-loop stochastic rollout using ``StochasticSimulator``."""
-    simulator = StochasticSimulator(instance)
+    simulator = StochasticSimulator(instance, enable_rival=enable_rival)
     return simulator.run(rng=int(seed), initial_plan=initial_plan)
 
 
