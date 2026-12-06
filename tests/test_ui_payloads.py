@@ -59,6 +59,7 @@ def test_build_scene_html_bundles_offline_threejs_and_payload():
     html = build_scene_html(payload)
 
     assert "window.DAKIYA_PAYLOAD" in html
+    assert "hud-legend" in html
     assert "Dakiya3D" in html
     assert "OrbitControls" in html
     assert "THREE" in html

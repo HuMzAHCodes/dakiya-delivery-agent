@@ -12,15 +12,15 @@
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.outputEncoding = THREE.sRGBEncoding;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.08;
+  renderer.toneMappingExposure = 1.04;
 
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color(0x0b1120);
-  scene.fog = new THREE.FogExp2(0x0b1120, 0.011);
+  scene.background = new THREE.Color(0xf1f5f9);
+  scene.fog = new THREE.FogExp2(0xf1f5f9, 0.0075);
 
   const N = payload.instance.grid_size;
-  const camera = new THREE.PerspectiveCamera(45, 16 / 9, 0.1, 250);
-  camera.position.set(N * 0.65, N * 0.72, N * 0.68);
+  const camera = new THREE.PerspectiveCamera(44, 16 / 9, 0.1, 260);
+  camera.position.set(N * 0.66, N * 0.74, N * 0.68);
 
   const controls = new THREE.OrbitControls(camera, canvas);
   controls.enableDamping = true;
@@ -29,21 +29,26 @@
   controls.minDistance = 8;
   controls.maxDistance = N * 2.2;
 
-  // Twilight diorama lighting
-  const hemiLight = new THREE.HemisphereLight(0xbae6fd, 0x1e293b, 0.85);
+  // Daylight architectural studio lighting
+  const hemiLight = new THREE.HemisphereLight(0xffffff, 0xcbd5e1, 1.05);
   scene.add(hemiLight);
 
-  const dirLight = new THREE.DirectionalLight(0xfffbeb, 1.15);
-  dirLight.position.set(N * 0.6, N * 1.1, N * 0.45);
+  const dirLight = new THREE.DirectionalLight(0xfffcf2, 1.2);
+  dirLight.position.set(N * 0.58, N * 1.15, N * 0.46);
   dirLight.castShadow = true;
   dirLight.shadow.mapSize.width = 2048;
   dirLight.shadow.mapSize.height = 2048;
+  dirLight.shadow.bias = -0.0005;
   const half = N * 0.75;
   dirLight.shadow.camera.left = -half;
   dirLight.shadow.camera.right = half;
   dirLight.shadow.camera.top = half;
   dirLight.shadow.camera.bottom = -half;
   scene.add(dirLight);
+
+  const fillLight = new THREE.DirectionalLight(0xe0f2fe, 0.42);
+  fillLight.position.set(-N * 0.55, N * 0.65, -N * 0.45);
+  scene.add(fillLight);
 
   const city = ns.buildCity(scene, payload);
   const entities = ns.createEntities(scene, payload);

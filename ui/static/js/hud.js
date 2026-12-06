@@ -14,6 +14,24 @@ window.Dakiya3D = window.Dakiya3D || {};
     const fwdBtn = document.getElementById("btn-step-fwd");
     const speedSelect = document.getElementById("speed-select");
     const inspector = document.getElementById("hud-inspector");
+    const legendEl = document.getElementById("hud-legend");
+
+    if (legendEl) {
+      const tc = payload.instance.terrain_cost;
+      const items = [
+        { label: `Road (${tc.road})`, color: "#334155" },
+        { label: `Grass (${tc.grass})`, color: "#5fa037" },
+        { label: `Mud · Slick (${tc.mud})`, color: "#92400e" },
+        { label: `Ford · Wet (${tc.ford})`, color: "#0ea5e9" },
+        { label: "Building", color: "#cbd5e1" },
+      ];
+      legendEl.innerHTML = items
+        .map(
+          (item) =>
+            `<span class="legend-item"><span class="legend-swatch" style="background:${item.color};"></span>${item.label}</span>`
+        )
+        .join("");
+    }
 
     algoLabel.textContent = payload.search.algorithm;
     if (!payload.search.is_preview) {
@@ -80,10 +98,16 @@ window.Dakiya3D = window.Dakiya3D || {};
         const meta = city.cellMeta.get(`${cell[0]},${cell[1]}`);
         if (meta) {
           const costText = meta.blocked ? "Blocked" : `Cost ${meta.cost}`;
-          const tollText = meta.toll > 0 ? `<br/>Toll: ${meta.toll}` : "";
+          const tollText = meta.toll > 0 ? `<br/>Toll Fee: ${meta.toll}` : "";
+          const isSlick = meta.terrain === "mud" || meta.terrain === "ford";
+          const riskLine = meta.blocked
+            ? `<span class="meta-muted">Impassable Building</span>`
+            : isSlick
+              ? `<span class="meta-warn">High Resistance / Slick Surface (Slip ${payload.instance.slip_probability.toFixed(2)})</span>`
+              : `<span class="meta-muted">Standard Traction (Slip ${payload.instance.slip_probability.toFixed(2)})</span>`;
           inspector.innerHTML =
-            `<b>Cell (${meta.row}, ${meta.col})</b><br/>` +
-            `Terrain: ${meta.terrain} (${costText})${tollText}`;
+            `<b>Cell (${meta.row}, ${meta.col})</b> &bull; ${meta.terrain.toUpperCase()} (${costText})<br/>` +
+            `${riskLine}${tollText}`;
           inspector.style.left = `${event.clientX - rect.left}px`;
           inspector.style.top = `${event.clientY - rect.top}px`;
           inspector.classList.remove("hidden");

@@ -15,7 +15,7 @@ window.Dakiya3D = window.Dakiya3D || {};
     if (search.show_wave && expanded.length) {
       const geo = new THREE.PlaneGeometry(0.86, 0.86);
       const mat = new THREE.MeshBasicMaterial({
-        color: 0x38bdf8,
+        color: 0x0284c7,
         transparent: true,
         opacity: 0.34,
         side: THREE.DoubleSide,
@@ -23,7 +23,7 @@ window.Dakiya3D = window.Dakiya3D || {};
       waveMesh = new THREE.InstancedMesh(geo, mat, expanded.length);
       const dummy = new THREE.Object3D();
       expanded.forEach(([r, c], idx) => {
-        const p = ns.gridToWorld(r, c, N, 0.11);
+        const p = ns.gridToWorld(r, c, N, 0.14);
         dummy.position.copy(p);
         dummy.rotation.x = -Math.PI * 0.5;
         dummy.scale.set(1, 1, 1);
@@ -41,11 +41,11 @@ window.Dakiya3D = window.Dakiya3D || {};
     if (path.length >= 2) {
       const points = path.map(([r, c]) => ns.gridToWorld(r, c, N, 0.24));
       const curve = new THREE.CatmullRomCurve3(points, false, "catmullrom", 0.18);
-      const tubeGeo = new THREE.TubeGeometry(curve, Math.min(path.length * 4, 480), 0.09, 8, false);
+      const tubeGeo = new THREE.TubeGeometry(curve, Math.min(path.length * 4, 480), 0.105, 10, false);
       const tubeMat = new THREE.MeshStandardMaterial({
-        color: 0x22d3ee,
-        emissive: 0x06b6d4,
-        emissiveIntensity: 0.7,
+        color: 0x0ea5e9,
+        emissive: 0x0284c7,
+        emissiveIntensity: 0.55,
         roughness: 0.25,
       });
       routeTube = new THREE.Mesh(tubeGeo, tubeMat);
@@ -55,10 +55,10 @@ window.Dakiya3D = window.Dakiya3D || {};
     // 3. Rival Lookahead Ghost Path
     let lookaheadLine = null;
     if (sim.show_rival_lookahead && sim.rival_lookahead && sim.rival_lookahead.length >= 2) {
-      const pts = sim.rival_lookahead.map(([r, c]) => ns.gridToWorld(r, c, N, 0.3));
+      const pts = sim.rival_lookahead.map(([r, c]) => ns.gridToWorld(r, c, N, 0.32));
       const geo = new THREE.BufferGeometry().setFromPoints(pts);
       const mat = new THREE.LineDashedMaterial({
-        color: 0xf87171,
+        color: 0xdc2626,
         dashSize: 0.35,
         gapSize: 0.2,
       });
@@ -73,11 +73,11 @@ window.Dakiya3D = window.Dakiya3D || {};
     const windDir = twists.wind_direction || [0, 0];
     if (twists.wind_enabled && (windDir[0] !== 0 || windDir[1] !== 0)) {
       const count = 90;
-      const geo = new THREE.BoxGeometry(0.45, 0.04, 0.04);
+      const geo = new THREE.BoxGeometry(0.45, 0.045, 0.045);
       const mat = new THREE.MeshBasicMaterial({
-        color: 0xbae6fd,
+        color: 0x0284c7,
         transparent: true,
-        opacity: 0.45,
+        opacity: 0.42,
       });
       windParticles = new THREE.InstancedMesh(geo, mat, count);
       for (let i = 0; i < count; i++) {

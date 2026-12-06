@@ -70,6 +70,7 @@ def build_scene_html(payload: dict[str, Any]) -> str:
       <button class="cam-btn" data-cam="top">Top-Down</button>
       <button class="cam-btn" data-cam="rival">Rival</button>
     </div>
+    <div id="hud-legend" class="hud-legend"></div>
   </div>
 
   <div id="hud-inspector" class="hud-inspector hidden"></div>

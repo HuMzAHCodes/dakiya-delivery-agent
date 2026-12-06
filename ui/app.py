@@ -27,6 +27,24 @@ st.set_page_config(
     initial_sidebar_state="expanded",
 )
 
+st.markdown(
+    """
+    <style>
+    .block-container {
+        padding-top: 1.25rem;
+        padding-bottom: 1.5rem;
+    }
+    iframe[title="streamlit_components_v1.html"],
+    div[data-testid="stIFrame"] iframe {
+        border-radius: 14px;
+        border: 1px solid #e2e8f0;
+        box-shadow: 0 4px 18px rgba(15, 23, 42, 0.06);
+    }
+    </style>
+    """,
+    unsafe_allow_html=True,
+)
+
 
 def main() -> None:
     """Render the Single-Screen 3D Mission Control interface."""
