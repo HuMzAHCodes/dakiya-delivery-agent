@@ -153,7 +153,8 @@ window.Dakiya3D = window.Dakiya3D || {};
 
   function createBuildingWallTexture() {
     return makeVoxelTexture((ctx, s) => {
-      const wall = ["#e2e8f0", "#cbd5e1", "#edf2f7"];
+      // #909090 stone/concrete voxel tower tone so buildings contrast cleanly against light sky
+      const wall = ["#909090", "#848484", "#9c9c9c"];
       for (let y = 0; y < s; y++) {
         for (let x = 0; x < s; x++) {
           const c = Math.floor(hashCell(x + 7, y + 13) * wall.length);
@@ -161,7 +162,7 @@ window.Dakiya3D = window.Dakiya3D || {};
         }
       }
       // Pixel mortar lines & recessed voxel windows
-      ctx.fillStyle = "#94a3b8";
+      ctx.fillStyle = "#666666";
       ctx.fillRect(0, 0, s, 1);
       ctx.fillRect(0, 8, s, 1);
       ctx.fillStyle = "#38bdf8";
@@ -169,7 +170,7 @@ window.Dakiya3D = window.Dakiya3D || {};
       ctx.fillRect(10, 3, 4, 3);
       ctx.fillRect(2, 11, 4, 3);
       ctx.fillRect(10, 11, 4, 3);
-      ctx.fillStyle = "#bae6fd";
+      ctx.fillStyle = "#e0f2fe";
       ctx.fillRect(2, 3, 1, 2);
       ctx.fillRect(10, 3, 1, 2);
       ctx.fillRect(2, 11, 1, 2);

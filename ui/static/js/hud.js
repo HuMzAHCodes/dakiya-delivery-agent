@@ -23,7 +23,7 @@ window.Dakiya3D = window.Dakiya3D || {};
         { label: `Grass Block (${tc.grass})`, color: "#5da832" },
         { label: `Mud · Slick (${tc.mud})`, color: "#6b3e1e" },
         { label: `Water Ford (${tc.ford})`, color: "#0ea5e9" },
-        { label: "Building", color: "#cbd5e1" },
+        { label: "Building", color: "#909090" },
       ];
       legendEl.innerHTML = items
         .map(
