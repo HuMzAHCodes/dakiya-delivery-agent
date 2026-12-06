@@ -1,0 +1,113 @@
+window.Dakiya3D = window.Dakiya3D || {};
+
+(function (ns) {
+  "use strict";
+
+  ns.initHUD = function (payload, timeline, city, camera, domElement) {
+    const algoLabel = document.getElementById("hud-algo-label");
+    const previewBadge = document.getElementById("hud-preview-badge");
+    const statsEl = document.getElementById("hud-stats");
+    const stampEl = document.getElementById("hud-stamp");
+    const scrubber = document.getElementById("timeline-scrubber");
+    const playBtn = document.getElementById("btn-play-pause");
+    const backBtn = document.getElementById("btn-step-back");
+    const fwdBtn = document.getElementById("btn-step-fwd");
+    const speedSelect = document.getElementById("speed-select");
+    const inspector = document.getElementById("hud-inspector");
+
+    algoLabel.textContent = payload.search.algorithm;
+    if (!payload.search.is_preview) {
+      previewBadge.classList.add("hidden");
+    }
+    stampEl.textContent = payload.stamp;
+
+    scrubber.max = String(timeline.state.maxStep);
+    scrubber.value = "0";
+
+    function syncPlayIcon() {
+      playBtn.innerHTML = timeline.state.playing ? "&#10074;&#10074;" : "&#9654;";
+    }
+
+    playBtn.addEventListener("click", () => {
+      if (!timeline.state.playing && timeline.state.progress >= timeline.state.maxStep) {
+        timeline.state.progress = 0;
+      }
+      timeline.state.playing = !timeline.state.playing;
+      syncPlayIcon();
+    });
+
+    backBtn.addEventListener("click", () => {
+      timeline.stepTo(Math.floor(timeline.state.progress) - 1);
+      syncPlayIcon();
+    });
+
+    fwdBtn.addEventListener("click", () => {
+      timeline.stepTo(Math.floor(timeline.state.progress) + 1);
+      syncPlayIcon();
+    });
+
+    scrubber.addEventListener("input", (e) => {
+      timeline.stepTo(Number(e.target.value));
+      syncPlayIcon();
+    });
+
+    speedSelect.addEventListener("change", (e) => {
+      timeline.state.speed = Number(e.target.value);
+    });
+
+    document.querySelectorAll(".cam-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll(".cam-btn").forEach((b) => b.classList.remove("active"));
+        btn.classList.add("active");
+        timeline.applyCameraPreset(btn.dataset.cam);
+      });
+    });
+
+    // Raycaster tile inspector
+    const raycaster = new THREE.Raycaster();
+    const pointer = new THREE.Vector2();
+
+    domElement.addEventListener("pointermove", (event) => {
+      const rect = domElement.getBoundingClientRect();
+      pointer.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
+      pointer.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
+
+      raycaster.setFromCamera(pointer, camera);
+      const hits = raycaster.intersectObjects(city.pickables, false);
+      if (hits.length && hits[0].instanceId !== undefined) {
+        const hit = hits[0];
+        const cell = hit.object.userData.cells[hit.instanceId];
+        const meta = city.cellMeta.get(`${cell[0]},${cell[1]}`);
+        if (meta) {
+          const costText = meta.blocked ? "Blocked" : `Cost ${meta.cost}`;
+          const tollText = meta.toll > 0 ? `<br/>Toll: ${meta.toll}` : "";
+          inspector.innerHTML =
+            `<b>Cell (${meta.row}, ${meta.col})</b><br/>` +
+            `Terrain: ${meta.terrain} (${costText})${tollText}`;
+          inspector.style.left = `${event.clientX - rect.left}px`;
+          inspector.style.top = `${event.clientY - rect.top}px`;
+          inspector.classList.remove("hidden");
+          return;
+        }
+      }
+      inspector.classList.add("hidden");
+    });
+
+    domElement.addEventListener("pointerleave", () => {
+      inspector.classList.add("hidden");
+    });
+
+    const totalStops = payload.instance.delivery_stops.length;
+    const slip = payload.instance.slip_probability.toFixed(2);
+
+    return {
+      update: function (stepIdx, maxStep, frame) {
+        scrubber.value = String(stepIdx);
+        syncPlayIcon();
+        const delivered = frame && frame.delivered ? frame.delivered.length : 0;
+        statsEl.textContent =
+          `Step ${stepIdx} / ${maxStep} \u2022 Delivered ${delivered} / ${totalStops} \u2022 Slip ${slip}`;
+      },
+    };
+  };
+})(window.Dakiya3D);

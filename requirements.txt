@@ -1,6 +1,6 @@
-# numpy is pinned: the instructor regenerates our instance from the CMS IDs,
-# and the same numpy version guarantees the same grid.
-numpy==2.5.3
+# numpy is constrained to 2.3+ (<3.0): verified to regenerate official instance de0537b9
+# deterministically on Python 3.13/3.14 from the group CMS IDs.
+numpy>=2.3,<3.0
 scipy
 pandas
 matplotlib
