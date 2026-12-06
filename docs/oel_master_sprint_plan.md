@@ -174,7 +174,7 @@ OEL/
 | Sprint | Title | OEL Part | Branch Name | Status | Automated Gate | 3D UI / User Visual Check | Commit Ref |
 | :--- | :--- | :--- | :--- | :---: | :--- | :--- | :--- |
 | **S01** | Env Boot, `requirements.txt` Fix & Live 3D Baseline | Setup | `chore/venv-baseline` | Done | `pytest` passes 23/23 tests | `streamlit run ui/app.py` boots 33×33 3D city | `chore/venv-baseline` |
-| **S02** | Vectorized Cost Map, Benchmark & PEAS Doc | Part A | `part-a/cost-map-peas` | Planned | `pytest tests/test_cost_map.py` | Speedup & terrain cost table in UI tabs | — |
+| **S02** | Vectorized Cost Map, Benchmark & PEAS Doc | Part A | `part-a/cost-map-peas` | Done | `pytest` passes 28/28 & `exp_part_a.py` (`28.03x` speedup) | Tab 1 cost matrix + Tab 4 benchmark, scaling chart & PEAS | `part-a/cost-map-peas` |
 | **S03** | Twists Engine (`tolls`, `wind`, `jammers`) + 3D Overlays | Part A / Twists | `part-a/twists-engine` | Planned | `pytest tests/test_twists.py` | 3D toll arches, wind streaks & violet jammer domes toggle live | — |
 | **S04** | Single-Search State & Uninformed Search (`BFS`, `UCS`, `DLS`, `IDS`) | Part B | `part-b/uninformed-search` | Planned | `pytest tests/test_search_uninformed.py` | Real frontier wave & 3D ribbon for BFS/UCS/DLS/IDS (`LIVE` badge) | — |
 | **S05** | Custom `h_dakiya` (MST + Entry), `Greedy`, `A*`, `wA*` & Proofs | Part B | `part-b/informed-heuristics` | Planned | `pytest tests/test_search_informed.py` | Side-by-side 3D expansion & Part B comparison table | — |
