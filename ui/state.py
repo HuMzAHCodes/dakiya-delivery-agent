@@ -48,6 +48,12 @@ def init_session_state(session_state: Any, base_instance: Instance) -> None:
         "ui_live_simulation": True,
         "ui_enable_rival": True,
         "ui_sim_seed": 42,
+        "ui_part_c_replay_game": None,
+        "ui_part_c_replay_seed": None,
+        "ui_part_c_replay_strategy": "Tuned Hybrid",
+        "ui_part_c_replay_weights": None,
+        "ui_part_c_run_live": False,
+        "ui_part_c_live_nonce": 0,
     }
     for key, value in defaults.items():
         if key not in session_state:
@@ -65,6 +71,10 @@ def reset_to_official_defaults(session_state: Any, base_instance: Instance) -> N
     session_state["ui_live_simulation"] = True
     session_state["ui_enable_rival"] = True
     session_state["ui_sim_seed"] = 42
+    session_state["ui_part_c_replay_game"] = None
+    session_state["ui_part_c_replay_seed"] = None
+    session_state["ui_part_c_replay_weights"] = None
+    session_state["ui_part_c_run_live"] = False
 
 
 def load_active_instance(session_state: Any) -> Instance:

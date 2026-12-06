@@ -17,7 +17,17 @@ import pandas as pd
 import streamlit as st
 
 import config
-from game import benchmark_minimax_vs_alphabeta, chebyshev_distance
+from game import (
+    BASELINE_EVAL_WEIGHTS,
+    FEATURE_DESCRIPTIONS,
+    TOURNAMENT_STRATEGIES,
+    EvaluationWeights,
+    benchmark_minimax_vs_alphabeta,
+    chebyshev_distance,
+    replay_tournament_match,
+    run_tournament,
+    tune_evaluation_weights,
+)
 from search import (
     DeliverySearchProblem,
     INFORMED_ALGORITHMS,
@@ -215,6 +225,69 @@ def _cached_part_c_pruning_benchmark(
     )
 
 
+def _load_official_part_c_artifacts() -> (
+    tuple[EvaluationWeights, pd.DataFrame, pd.DataFrame, pd.DataFrame] | None
+):
+    """Fast-load stamped official Part C CSV artifacts when already generated."""
+    out_dir = Path(_REPO_ROOT) / "outputs" / "part_c"
+    tuning_path = out_dir / "eval_weight_tuning.csv"
+    summary_path = out_dir / "tournament_summary.csv"
+    matches_path = out_dir / "tournament_matches.csv"
+    if not (tuning_path.exists() and summary_path.exists() and matches_path.exists()):
+        return None
+    tuning_df = pd.read_csv(tuning_path, comment="#")
+    summary_df = pd.read_csv(summary_path, comment="#")
+    matches_df = pd.read_csv(matches_path, comment="#")
+    if tuning_df.empty or summary_df.empty or matches_df.empty:
+        return None
+    top = tuning_df.iloc[0]
+    tuned_weights = EvaluationWeights(
+        w_tour=float(top["w_tour"]),
+        w_threat=float(top["w_threat"]),
+        w_hazard=float(top["w_hazard"]),
+        w_budget=float(top["w_budget"]),
+    )
+    return tuned_weights, tuning_df, summary_df, matches_df
+
+
+@st.cache_data(show_spinner="Running Part C weight tuning & 30-game tournament...")
+def _cached_part_c_tournament(
+    _instance: Instance,
+    instance_id: str,
+    slip_probability: float,
+    tolls_enabled: bool,
+    wind_enabled: bool,
+    third_twist_enabled: bool,
+    terrain_items: tuple[tuple[str, int], ...],
+    nonce: int,
+) -> tuple[EvaluationWeights, pd.DataFrame, pd.DataFrame, pd.DataFrame, float, float]:
+    """Run live weight grid search + 30-game tournament on the active instance."""
+    del (
+        instance_id,
+        slip_probability,
+        tolls_enabled,
+        wind_enabled,
+        third_twist_enabled,
+        terrain_items,
+        nonce,
+    )
+    tuning_res = tune_evaluation_weights(_instance, baseline_weights=BASELINE_EVAL_WEIGHTS)
+    tourney_res = run_tournament(
+        _instance,
+        num_games=30,
+        baseline_weights=BASELINE_EVAL_WEIGHTS,
+        tuned_weights=tuning_res.best_weights,
+    )
+    return (
+        tuning_res.best_weights,
+        tuning_res.candidates_df,
+        tourney_res.summary_df,
+        tourney_res.matches_df,
+        tuning_res.runtime_s,
+        tourney_res.runtime_s,
+    )
+
+
 @st.cache_data(show_spinner="Comparing Part B algorithms on active city...")
 def _cached_part_b_comparison(
     _instance: Instance,
@@ -302,13 +375,42 @@ def main() -> None:
     live_sim_enabled = bool(st.session_state.get("ui_live_simulation", True))
     enable_rival = bool(st.session_state.get("ui_enable_rival", True))
     sim_seed = int(st.session_state.get("ui_sim_seed", 42))
+    replay_seed = st.session_state.get("ui_part_c_replay_seed")
+    replay_strategy = str(st.session_state.get("ui_part_c_replay_strategy", "Tuned Hybrid"))
+    replay_game_num = st.session_state.get("ui_part_c_replay_game")
+    replay_weights_dict = st.session_state.get("ui_part_c_replay_weights")
+
     sim_initial_plan = (
         search_result
         if (search_result is not None and active_algo == "A*" and active_heuristic == "h_dakiya")
         else None
     )
     sim_result: SimulationResult | None = None
-    if live_sim_enabled:
+    if replay_seed is not None:
+        tuned_w = (
+            EvaluationWeights(**replay_weights_dict)
+            if isinstance(replay_weights_dict, dict)
+            else BASELINE_EVAL_WEIGHTS
+        )
+        sim_result = replay_tournament_match(
+            active_instance,
+            seed=int(replay_seed),
+            strategy=replay_strategy,
+            baseline_weights=BASELINE_EVAL_WEIGHTS,
+            tuned_weights=tuned_w,
+        )
+        banner_col, btn_col = st.columns([5, 1])
+        banner_col.info(
+            f"**3D Match Replay Active:** Tournament Game #{replay_game_num} | "
+            f"Strategy: **{replay_strategy}** | Seed `{replay_seed}` | "
+            f"{'Delivered Safely' if (sim_result.success and not sim_result.captured) else (sim_result.failure_reason or 'Stopped')}"
+        )
+        if btn_col.button("Exit Match Replay", use_container_width=True):
+            st.session_state["ui_part_c_replay_game"] = None
+            st.session_state["ui_part_c_replay_seed"] = None
+            st.session_state["ui_part_c_replay_weights"] = None
+            st.rerun()
+    elif live_sim_enabled:
         sim_result = _cached_stochastic_simulation(
             active_instance,
             sim_initial_plan,
@@ -522,10 +624,148 @@ def main() -> None:
                 "Latest Interceptor Alpha-Beta Principal Variation: "
                 + " -> ".join(f"`{pos}`" for pos in sim_result.rival_lookahead)
             )
-        st.info(
-            "Sprint 08 will add 4-feature weighted evaluation grid search and the 30-game "
-            "Win/Draw/Loss tournament with 95% confidence intervals and match replay."
+
+        st.divider()
+        hdr_c1, hdr_c2 = st.columns([4, 1])
+        hdr_c1.subheader("4-Feature Evaluation Tuning & 30-Game Tournament")
+        if hdr_c2.button("Run Live Tuning & 30 Games", use_container_width=True):
+            st.session_state["ui_part_c_run_live"] = True
+            st.session_state["ui_part_c_live_nonce"] = (
+                int(st.session_state.get("ui_part_c_live_nonce", 0)) + 1
+            )
+
+        with st.expander("4-Feature Weighted Evaluation Design & Justifications", expanded=False):
+            feat_rows = [
+                {
+                    "Feature": key,
+                    "Component": meta["name"],
+                    "Formula": meta["formula"],
+                    "Justification": meta["justification"],
+                }
+                for key, meta in FEATURE_DESCRIPTIONS.items()
+            ]
+            st.dataframe(pd.DataFrame(feat_rows), use_container_width=True, hide_index=True)
+
+        official_artifacts = (
+            _load_official_part_c_artifacts()
+            if (active_instance.is_official and not st.session_state.get("ui_part_c_run_live", False))
+            else None
         )
+
+        tuned_weights_obj: EvaluationWeights | None = None
+        tuning_df_view: pd.DataFrame | None = None
+        summary_df_view: pd.DataFrame | None = None
+        matches_df_view: pd.DataFrame | None = None
+        data_source_label = ""
+
+        if official_artifacts is not None:
+            tuned_weights_obj, tuning_df_view, summary_df_view, matches_df_view = official_artifacts
+            data_source_label = "Precomputed Official Benchmark (`outputs/part_c/`)"
+        elif st.session_state.get("ui_part_c_run_live", False):
+            (
+                tuned_weights_obj,
+                tuning_df_view,
+                summary_df_view,
+                matches_df_view,
+                tune_s,
+                tour_s,
+            ) = _cached_part_c_tournament(
+                active_instance,
+                active_instance.instance_id,
+                float(active_instance.slip_probability),
+                bool(st.session_state["ui_tolls_enabled"]),
+                bool(st.session_state["ui_wind_enabled"]),
+                bool(st.session_state["ui_third_twist_enabled"]),
+                tuple(sorted(active_instance.terrain_cost.items())),
+                int(st.session_state.get("ui_part_c_live_nonce", 0)),
+            )
+            data_source_label = f"Live Run ({tune_s:.1f}s tuning, {tour_s:.1f}s tournament)"
+
+        if tuned_weights_obj is not None and summary_df_view is not None and tuning_df_view is not None and matches_df_view is not None:
+            st.caption(f"Source: {data_source_label} | Stamp: `{config.STAMP}`")
+            base_tune = tuning_df_view[tuning_df_view["is_baseline"] == True].iloc[0]
+            top_tune = tuning_df_view.iloc[0]
+            w1, w2, w3, w4 = st.columns(4)
+            w1.metric("Baseline Weights", BASELINE_EVAL_WEIGHTS.label())
+            w2.metric("Tuned Weights", tuned_weights_obj.label())
+            w3.metric(
+                "Tuning Win Rate",
+                f"{float(top_tune['win_rate']) * 100.0:.1f}%",
+                delta=f"{(float(top_tune['win_rate']) - float(base_tune['win_rate'])) * 100.0:+.1f}% vs baseline",
+            )
+            w4.metric("Games Per Strategy", int(summary_df_view.iloc[0]["games"]))
+
+            with st.expander("Grid-Search Evaluation Weight Candidates (Disjoint Tuning Seeds)", expanded=False):
+                st.dataframe(
+                    tuning_df_view[
+                        ["weights_label", "is_baseline", "games", "wins", "draws", "losses", "win_rate", "mean_cost", "mean_replans"]
+                    ],
+                    use_container_width=True,
+                    hide_index=True,
+                )
+
+            st.subheader("30-Game Scoreboard with Wilson & Student-t 95% CIs")
+            scoreboard_cols = [
+                "strategy",
+                "wins",
+                "draws",
+                "losses",
+                "win_rate_95ci",
+                "draw_rate_95ci",
+                "loss_rate_95ci",
+                "win_cost_95ci",
+                "extra_slip_cost_95ci",
+                "replans_95ci",
+                "det_divergence_95ci",
+            ]
+            st.dataframe(summary_df_view[scoreboard_cols], use_container_width=True, hide_index=True)
+
+            rate_chart_df = pd.DataFrame(
+                {
+                    "Win %": summary_df_view["win_rate"].to_numpy(dtype=float) * 100.0,
+                    "Draw %": summary_df_view["draw_rate"].to_numpy(dtype=float) * 100.0,
+                    "Loss %": summary_df_view["loss_rate"].to_numpy(dtype=float) * 100.0,
+                },
+                index=list(summary_df_view["strategy"]),
+            )
+            st.bar_chart(rate_chart_df, use_container_width=True)
+
+            st.subheader("3D Match Replay Selector (Games #1–#30)")
+            rp_col1, rp_col2, rp_col3 = st.columns([2, 3, 2])
+            replay_strat_pick = rp_col1.selectbox(
+                "Replay Strategy",
+                options=list(TOURNAMENT_STRATEGIES),
+                index=list(TOURNAMENT_STRATEGIES).index(
+                    replay_strategy if replay_strategy in TOURNAMENT_STRATEGIES else "Tuned Hybrid"
+                ),
+            )
+            strat_matches = matches_df_view[matches_df_view["strategy"] == replay_strat_pick].copy()
+            match_options = list(strat_matches["game_number"].astype(int))
+            match_labels = {
+                int(row["game_number"]): (
+                    f"Game #{int(row['game_number']):02d} — {str(row['outcome']).upper()} "
+                    f"(stops={int(row['delivered_count'])}/{len(active_instance.delivery_stops)}, "
+                    f"steps={int(row['steps_taken'])}, seed={int(row['seed'])})"
+                )
+                for _, row in strat_matches.iterrows()
+            }
+            selected_game = rp_col2.selectbox(
+                "Select Match (#1–#30)",
+                options=match_options,
+                format_func=lambda g: match_labels.get(int(g), f"Game #{g}"),
+            )
+            if rp_col3.button("Load Match into 3D Viewport", use_container_width=True):
+                picked_row = strat_matches[strat_matches["game_number"].astype(int) == int(selected_game)].iloc[0]
+                st.session_state["ui_part_c_replay_game"] = int(picked_row["game_number"])
+                st.session_state["ui_part_c_replay_seed"] = int(picked_row["seed"])
+                st.session_state["ui_part_c_replay_strategy"] = str(replay_strat_pick)
+                st.session_state["ui_part_c_replay_weights"] = tuned_weights_obj.as_dict()
+                st.rerun()
+        else:
+            st.info(
+                "Click **Run Live Tuning & 30 Games** to run the 4-feature weight grid search "
+                "and 30-game CI tournament on the current live instance parameters."
+            )
 
     with tab_llm:
         st.info(

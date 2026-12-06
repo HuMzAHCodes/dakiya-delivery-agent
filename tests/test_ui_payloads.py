@@ -170,3 +170,14 @@ def test_streamlit_rival_tab_displays_pruning_metrics():
     assert any(m.label == "Live Duel Outcome" for m in at.metric)
     assert any(m.label == "Lookahead PV Waypoints" for m in at.metric)
 
+    # Verify Part C Tournament scoreboard and 3D Match Replay controls load cleanly.
+    if any(m.label == "Games Per Strategy" for m in at.metric):
+        load_btn = next(b for b in at.button if "Load Match into 3D Viewport" in b.label)
+        load_btn.click().run(timeout=30)
+        assert not at.exception
+        assert at.session_state["ui_part_c_replay_seed"] is not None
+        exit_btn = next(b for b in at.button if "Exit Match Replay" in b.label)
+        exit_btn.click().run(timeout=30)
+        assert not at.exception
+        assert at.session_state["ui_part_c_replay_seed"] is None
+

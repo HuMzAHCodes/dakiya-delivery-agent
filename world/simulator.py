@@ -29,6 +29,10 @@ if TYPE_CHECKING:
     from search.problem import DeliverySearchProblem, DeliveryState, SearchResult
 
 PlannerFn = Callable[[Instance, "DeliveryState"], "SearchResult"]
+AgentPolicyFn = Callable[
+    [tuple[int, int], tuple[int, int], Instance, int, int],
+    tuple[int, int] | None,
+]
 RivalPolicyFn = Callable[
     [tuple[int, int], tuple[int, int], Instance, int, int],
     tuple[int, int] | tuple[tuple[int, int], tuple[tuple[int, int], ...]],
@@ -150,12 +154,16 @@ class StochasticSimulator:
         initial_rival_pos: tuple[int, int] | None = None,
         *,
         enable_rival: bool = False,
+        agent_policy: AgentPolicyFn | None = None,
+        rival_pause_interval: int = 3,
     ) -> None:
         self.instance = instance
         self._cached_problem: "DeliverySearchProblem | None" = None
         self.planner_fn: PlannerFn = (
             planner_fn if planner_fn is not None else self._default_cached_plan
         )
+        self.agent_policy: AgentPolicyFn | None = agent_policy
+        self.rival_pause_interval: int = int(rival_pause_interval)
         if rival_policy is not None:
             self.rival_policy: RivalPolicyFn | None = rival_policy
         elif enable_rival and instance.adversary == "interceptor":
@@ -211,6 +219,9 @@ class StochasticSimulator:
         rng: np.random.Generator,
     ) -> tuple[tuple[int, int], bool, int]:
         """Resolve intended movement vs orthogonal/in-place skid under ``effective_slip``."""
+        if expected_next == pos:
+            return pos, False, 0
+
         slipped = effective_slip > 0.0 and float(rng.random()) < effective_slip
         if not slipped:
             toll = self._toll_at(expected_next)
@@ -389,6 +400,7 @@ class StochasticSimulator:
 
         current_plan: list[tuple[int, int]] = list(plan_res.path)
         plan_cursor = 1
+        plan_delivered_mask = delivered_mask
         cumulative_cost = 0
         slip_count = 0
         wind_push_count = 0
@@ -416,33 +428,50 @@ class StochasticSimulator:
             )
 
         for step_idx in range(1, self.max_steps + 1):
-            if plan_cursor >= len(current_plan):
-                replan_state = DeliveryState(pos[0], pos[1], delivered_mask, budget_left)
-                plan_res = self.planner_fn(inst, replan_state)
-                if not plan_res.success or len(plan_res.path) < 2:
-                    return self._build_result(
-                        success=False,
-                        captured=False,
-                        total_cost=float(cumulative_cost),
-                        det_baseline_cost=det_baseline_cost,
-                        steps_taken=step_idx - 1,
-                        slip_count=slip_count,
-                        wind_push_count=wind_push_count,
-                        replan_count=replan_count,
-                        jammer_steps=jammer_steps,
-                        tolls_paid=tolls_paid,
-                        budget_left=budget_left,
-                        delivered_mask=delivered_mask,
-                        executed_path=executed_path,
-                        frames=frames,
-                        rival_lookahead=rival_lookahead,
-                        failure_reason=plan_res.failure_reason or f"Plan exhausted at {pos}.",
-                    )
-                current_plan = list(plan_res.path)
-                plan_cursor = 1
-                replan_count += 1
+            policy_next = (
+                self.agent_policy(pos, rival_pos, inst, delivered_mask, budget_left)
+                if self.agent_policy is not None
+                else None
+            )
+            used_agent_policy = policy_next is not None
 
-            expected_next = current_plan[plan_cursor]
+            if used_agent_policy:
+                assert policy_next is not None
+                expected_next = (int(policy_next[0]), int(policy_next[1]))
+            else:
+                need_global_sync = (
+                    plan_cursor >= len(current_plan)
+                    or current_plan[plan_cursor - 1] != pos
+                    or (self.agent_policy is not None and plan_delivered_mask != delivered_mask)
+                )
+                if need_global_sync:
+                    replan_state = DeliveryState(pos[0], pos[1], delivered_mask, budget_left)
+                    plan_res = self.planner_fn(inst, replan_state)
+                    if not plan_res.success or len(plan_res.path) < 2:
+                        return self._build_result(
+                            success=False,
+                            captured=False,
+                            total_cost=float(cumulative_cost),
+                            det_baseline_cost=det_baseline_cost,
+                            steps_taken=step_idx - 1,
+                            slip_count=slip_count,
+                            wind_push_count=wind_push_count,
+                            replan_count=replan_count,
+                            jammer_steps=jammer_steps,
+                            tolls_paid=tolls_paid,
+                            budget_left=budget_left,
+                            delivered_mask=delivered_mask,
+                            executed_path=executed_path,
+                            frames=frames,
+                            rival_lookahead=rival_lookahead,
+                            failure_reason=plan_res.failure_reason or f"Plan exhausted at {pos}.",
+                        )
+                    current_plan = list(plan_res.path)
+                    plan_cursor = 1
+                    plan_delivered_mask = delivered_mask
+                    replan_count += 1
+
+                expected_next = current_plan[plan_cursor]
             active_rival_for_jammer = rival_pos if inst.rival_jammer_radius > 0 else None
             in_jammer_now = jammer_step_cost(pos, inst, rival_pos=active_rival_for_jammer) > 0
             eff_slip = effective_slip_probability(inst.slip_probability, in_jammer_now)
@@ -490,13 +519,15 @@ class StochasticSimulator:
             elif all_done:
                 captured = False
             else:
-                rival_pos, rival_lookahead = self._advance_rival(
-                    agent_pos=final_pos,
-                    rival_pos=rival_pos,
-                    delivered_mask=delivered_mask,
-                    budget_left=budget_left,
-                    latest_lookahead=rival_lookahead,
-                )
+                rival_paused = self.rival_pause_interval > 1 and (step_idx % self.rival_pause_interval == 0)
+                if not rival_paused:
+                    rival_pos, rival_lookahead = self._advance_rival(
+                        agent_pos=final_pos,
+                        rival_pos=rival_pos,
+                        delivered_mask=delivered_mask,
+                        budget_left=budget_left,
+                        latest_lookahead=rival_lookahead,
+                    )
                 captured = self.rival_policy is not None and final_pos == rival_pos
 
             pos = final_pos
@@ -507,7 +538,11 @@ class StochasticSimulator:
 
             if not all_done and not captured:
                 deviated = (pos != expected_next) or slipped or wind_pushed
-                if deviated:
+                if used_agent_policy:
+                    if deviated:
+                        replan_count += 1
+                        replanned = True
+                elif deviated:
                     replan_state = DeliveryState(pos[0], pos[1], delivered_mask, budget_left)
                     replan_res = self.planner_fn(inst, replan_state)
                     replan_count += 1
@@ -519,6 +554,7 @@ class StochasticSimulator:
                     else:
                         current_plan = list(replan_res.path)
                         plan_cursor = 1
+                        plan_delivered_mask = delivered_mask
                 else:
                     plan_cursor += 1
 

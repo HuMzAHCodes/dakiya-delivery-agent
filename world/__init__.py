@@ -17,6 +17,7 @@ from world.instance import (
     load_instance,
 )
 from world.simulator import (
+    AgentPolicyFn,
     PlannerFn,
     RivalPolicyFn,
     SimulationFrame,
@@ -35,6 +36,7 @@ from world.twists import (
 )
 
 __all__ = [
+    "AgentPolicyFn",
     "BLOCKED_CELL",
     "CostMapBenchmarkResult",
     "Instance",
