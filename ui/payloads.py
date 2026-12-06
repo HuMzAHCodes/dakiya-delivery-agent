@@ -1,0 +1,184 @@
+"""Pure-Python JSON payload serializer for the 3D Three.js diorama.
+
+Keeps all AI/simulation logic decoupled from the WebGL renderer by converting
+``Instance`` data, search traces, and rival timelines into a versioned JSON
+contract consumed by ``ui/static/js/main.js``.
+"""
+
+from collections import deque
+from typing import Any
+
+import config
+from world import Instance
+
+SCHEMA_VERSION: str = "1.0"
+
+
+def _compute_preview_bfs_trace(instance: Instance) -> tuple[list[list[int]], list[list[int]]]:
+    """Compute a lightweight BFS preview wave and path for UI bootstrapping.
+
+    Used only when Part B planners are not yet wired into the UI. Visits stops
+    sequentially so the 3D diorama demonstrates search-wave and path animations
+    immediately on the real ``33x33`` city grid.
+    """
+    grid = instance.grid
+    size = instance.grid_size
+    start = instance.start
+    if not instance.delivery_stops:
+        return [[start[0], start[1]]], [[start[0], start[1]]]
+
+    expanded: list[list[int]] = []
+    full_path: list[list[int]] = [[start[0], start[1]]]
+    current = start
+
+    for target in instance.delivery_stops:
+        queue: deque[tuple[int, int]] = deque([current])
+        parent: dict[tuple[int, int], tuple[int, int] | None] = {current: None}
+        found = False
+        while queue:
+            cell = queue.popleft()
+            expanded.append([cell[0], cell[1]])
+            if cell == target:
+                found = True
+                break
+            for dr, dc in ((-1, 0), (1, 0), (0, -1), (0, 1)):
+                nr, nc = cell[0] + dr, cell[1] + dc
+                nxt = (nr, nc)
+                if 0 <= nr < size and 0 <= nc < size and int(grid[nr, nc]) >= 0 and nxt not in parent:
+                    parent[nxt] = cell
+                    queue.append(nxt)
+        if found:
+            segment: list[list[int]] = []
+            node: tuple[int, int] | None = target
+            while node is not None and node != current:
+                segment.append([node[0], node[1]])
+                node = parent[node]
+            segment.reverse()
+            full_path.extend(segment)
+            current = target
+
+    return expanded, full_path
+
+
+def _build_preview_timeline(
+    path: list[list[int]],
+    instance: Instance,
+) -> list[dict[str, Any]]:
+    """Build a deterministic preview simulation timeline from a planned path."""
+    stops_set = {tuple(stop) for stop in instance.delivery_stops}
+    delivered: list[list[int]] = []
+
+    # Place preview rival near the center-east free cell until Part C is connected.
+    rival_pos = [max(0, instance.grid_size // 2), max(0, instance.grid_size // 2)]
+    if not instance.is_free((rival_pos[0], rival_pos[1])):
+        rival_pos = [path[-1][0], path[-1][1]] if path else [instance.start[0], instance.start[1]]
+
+    timeline: list[dict[str, Any]] = []
+    for step_idx, cell in enumerate(path):
+        pos_tuple = (cell[0], cell[1])
+        if pos_tuple in stops_set and cell not in delivered:
+            delivered.append([cell[0], cell[1]])
+        timeline.append(
+            {
+                "step": step_idx,
+                "agent": [cell[0], cell[1]],
+                "rival": [rival_pos[0], rival_pos[1]],
+                "slipped": False,
+                "wind_pushed": False,
+                "replanned": False,
+                "toll_paid": 0,
+                "delivered": [list(d) for d in delivered],
+            }
+        )
+    return timeline
+
+
+def build_scene_payload(
+    instance: Instance,
+    algorithm: str = "A*",
+    tolls_enabled: bool = True,
+    wind_enabled: bool = True,
+    third_twist_enabled: bool = False,
+    show_search_wave: bool = True,
+    show_rival_lookahead: bool = True,
+    expanded_order: list[tuple[int, int]] | None = None,
+    planned_path: list[tuple[int, int]] | None = None,
+    timeline: list[dict[str, Any]] | None = None,
+    rival_lookahead: list[tuple[int, int]] | None = None,
+) -> dict[str, Any]:
+    """Serialize the city, twists, search trace, and timeline for Three.js.
+
+    Args:
+        instance: Loaded ``Instance`` object.
+        algorithm: Active planner name shown in the 3D HUD.
+        tolls_enabled: Whether toll gate visuals are active.
+        wind_enabled: Whether wind drift particles are active.
+        third_twist_enabled: Whether the 3rd twist overlay is active.
+        show_search_wave: Whether to animate the search frontier wave.
+        show_rival_lookahead: Whether to render the rival lookahead ghost path.
+        expanded_order: Optional ordered list of expanded ``(row, col)`` cells.
+        planned_path: Optional planned ``(row, col)`` route.
+        timeline: Optional simulation step frames.
+        rival_lookahead: Optional rival predicted ``(row, col)`` path.
+
+    Returns:
+        JSON-serializable dictionary matching ``schema_version == "1.0"``.
+    """
+    is_preview = planned_path is None
+    if expanded_order is None or planned_path is None:
+        preview_expanded, preview_path = _compute_preview_bfs_trace(instance)
+        expanded_cells = preview_expanded
+        path_cells = preview_path
+    else:
+        expanded_cells = [[r, c] for r, c in expanded_order]
+        path_cells = [[r, c] for r, c in planned_path]
+
+    sim_timeline = timeline if timeline is not None else _build_preview_timeline(path_cells, instance)
+    lookahead_cells = [[r, c] for r, c in rival_lookahead] if rival_lookahead else []
+
+    toll_gates_list = [
+        {"row": r, "col": c, "toll": int(fee)}
+        for (r, c), fee in instance.toll_gates.items()
+    ]
+
+    return {
+        "schema_version": SCHEMA_VERSION,
+        "stamp": config.STAMP,
+        "instance": {
+            "id": instance.instance_id,
+            "grid_size": instance.grid_size,
+            "grid": instance.grid.tolist(),
+            "terrain_names": instance.terrain_names,
+            "terrain_cost": dict(instance.terrain_cost),
+            "start": [instance.start[0], instance.start[1]],
+            "delivery_stops": [[r, c] for r, c in instance.delivery_stops],
+            "adversary": instance.adversary,
+            "slip_probability": instance.slip_probability,
+            "adversary_search_depth": instance.adversary_search_depth,
+            "assigned_twists": list(instance.assigned_twists),
+            "is_official": instance.is_official,
+            "overrides_applied": list(instance.overrides_applied),
+        },
+        "twists": {
+            "tolls_enabled": tolls_enabled,
+            "toll_gates": toll_gates_list,
+            "toll_budget": int(instance.toll_budget),
+            "wind_enabled": wind_enabled,
+            "wind_direction": [instance.wind_direction[0], instance.wind_direction[1]],
+            "wind_probability": float(instance.wind_probability),
+            "third_twist_enabled": third_twist_enabled,
+            "custom_overlays": [],
+        },
+        "search": {
+            "algorithm": algorithm,
+            "is_preview": is_preview,
+            "show_wave": show_search_wave,
+            "expanded_order": expanded_cells,
+            "planned_path": path_cells,
+        },
+        "simulation": {
+            "show_rival_lookahead": show_rival_lookahead,
+            "rival_lookahead": lookahead_cells,
+            "timeline": sim_timeline,
+        },
+    }

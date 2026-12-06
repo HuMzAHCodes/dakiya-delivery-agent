@@ -157,7 +157,7 @@ def load_instance(
     if check_instance_id and generated["instance_id"] != config.EXPECTED_INSTANCE_ID:
         raise InstanceMismatchError(
             f"Generated instance {generated['instance_id']}, expected {config.EXPECTED_INSTANCE_ID}. "
-            f"Check the numpy version (installed {np.__version__}, need 2.5.3) and the CMS IDs."
+            f"Check the numpy version (installed {np.__version__}, expected >=2.3,<3.0) and the CMS IDs."
         )
 
     overrides_applied: list[str] = []

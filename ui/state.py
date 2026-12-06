@@ -1,0 +1,66 @@
+"""Session state and live viva override management for the Mission Control UI."""
+
+from dataclasses import dataclass
+from typing import Any
+
+import config
+from world import Instance, load_instance
+
+
+@dataclass
+class UIControlsState:
+    """Current user-selected parameters in the Streamlit sidebar."""
+
+    algorithm: str = "A*"
+    slip_probability: float = 0.22
+    tolls_enabled: bool = config.TOLLS_ENABLED
+    wind_enabled: bool = config.WIND_ENABLED
+    third_twist_enabled: bool = config.THIRD_TWIST_ENABLED
+    show_search_wave: bool = True
+    show_rival_lookahead: bool = True
+    use_official_defaults: bool = True
+
+
+def init_session_state(session_state: Any, base_instance: Instance) -> None:
+    """Initialize Streamlit session state keys once per session.
+
+    Args:
+        session_state: ``st.session_state`` mapping.
+        base_instance: The default instance loaded from ``config.py``.
+    """
+    defaults: dict[str, Any] = {
+        "ui_algorithm": "A*",
+        "ui_slip_probability": float(base_instance.slip_probability),
+        "ui_tolls_enabled": bool(config.TOLLS_ENABLED),
+        "ui_wind_enabled": bool(config.WIND_ENABLED),
+        "ui_third_twist_enabled": bool(config.THIRD_TWIST_ENABLED),
+        "ui_show_search_wave": True,
+        "ui_show_rival_lookahead": True,
+    }
+    for key, value in defaults.items():
+        if key not in session_state:
+            session_state[key] = value
+
+
+def reset_to_official_defaults(session_state: Any, base_instance: Instance) -> None:
+    """Restore sidebar overrides back to the official ``config.py`` values."""
+    session_state["ui_slip_probability"] = float(base_instance.slip_probability)
+    session_state["ui_tolls_enabled"] = bool(config.TOLLS_ENABLED)
+    session_state["ui_wind_enabled"] = bool(config.WIND_ENABLED)
+    session_state["ui_third_twist_enabled"] = bool(config.THIRD_TWIST_ENABLED)
+
+
+def load_active_instance(session_state: Any) -> Instance:
+    """Load the instance applying any live viva sidebar overrides.
+
+    Args:
+        session_state: ``st.session_state`` mapping.
+
+    Returns:
+        An ``Instance`` reflecting either official defaults or live overrides.
+    """
+    base = load_instance()
+    slip_override = session_state.get("ui_slip_probability")
+    if slip_override is not None and abs(float(slip_override) - base.slip_probability) > 1e-9:
+        return load_instance(slip_probability_override=float(slip_override))
+    return base
