@@ -115,6 +115,8 @@ def test_streamlit_app_renders_via_apptest():
     at = AppTest.from_file(str(app_path))
     at.run(timeout=30)
     assert not at.exception
+    at.radio[0].set_value("OEL Mode").run(timeout=30)
+    assert not at.exception
     assert len(at.tabs) == 4
     assert at.sidebar.selectbox[0].value == "A*"
     assert at.sidebar.selectbox[1].value == "h_dakiya"
@@ -166,6 +168,8 @@ def test_streamlit_rival_tab_displays_pruning_metrics():
     at = AppTest.from_file(str(app_path))
     at.run(timeout=30)
     assert not at.exception
+    at.radio[0].set_value("OEL Mode").run(timeout=30)
+    assert not at.exception
     assert any("Enable live Interceptor rival" in cb.label for cb in at.sidebar.checkbox)
     assert any(m.label == "Live Duel Outcome" for m in at.metric)
     assert any(m.label == "Lookahead PV Waypoints" for m in at.metric)
@@ -189,6 +193,8 @@ def test_streamlit_llm_dispatcher_tab_validation_and_3d_wiring(monkeypatch):
     app_path = Path(__file__).resolve().parent.parent / "ui" / "app.py"
     at = AppTest.from_file(str(app_path))
     at.run(timeout=30)
+    assert not at.exception
+    at.radio[0].set_value("OEL Mode").run(timeout=30)
     assert not at.exception
 
     assert any("Natural-Language Dispatcher Command" in ti.label for ti in at.text_input)
@@ -239,6 +245,8 @@ def test_streamlit_metrics_tab_viva_snapshot_and_part_e(monkeypatch):
     app_path = Path(__file__).resolve().parent.parent / "ui" / "app.py"
     at = AppTest.from_file(str(app_path))
     at.run(timeout=30)
+    assert not at.exception
+    at.radio[0].set_value("OEL Mode").run(timeout=30)
     assert not at.exception
 
     assert any("Run Viva Snapshot" in b.label for b in at.button)

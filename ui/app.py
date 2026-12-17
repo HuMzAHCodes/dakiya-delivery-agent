@@ -48,7 +48,9 @@ from search import (
     SearchResult,
     astar,
     bfs,
+    cost as oel_cost,
     greedy_best_first,
+    plan as oel_plan,
     ucs,
     weighted_astar,
 )
@@ -64,11 +66,13 @@ from ui.payloads import (
 from ui.state import init_session_state, load_active_instance
 from world import (
     Instance,
+    ProjectExtension,
     SimulationResult,
     benchmark_cost_map,
     benchmark_scaling,
     build_cost_map_vectorized,
     load_instance,
+    load_project_extension,
     summarize_terrain_distribution,
 )
 
@@ -528,6 +532,82 @@ def _cached_part_b_comparison(
     return pd.DataFrame(rows)
 
 
+def _render_control_tower_header(project_ext: ProjectExtension) -> None:
+    """Render the Control Tower fleet, capacity, and disruption summary header."""
+    m_cols = st.columns(6)
+    m_cols[0].metric("Fleet Size", f"{project_ext.fleet_size} vehicles")
+    m_cols[1].metric("Slot Capacity", f"{project_ext.vehicle_capacity} / trip")
+    m_cols[2].metric("Daily / Stress", f"{project_ext.parcels_per_day} / {project_ext.stress_test_parcels}")
+    m_cols[3].metric("Horizon", f"{project_ext.horizon_slots} slots")
+    m_cols[4].metric("Charging Bays", f"{project_ext.charging_bays} at depot")
+    m_cols[5].metric("Risk Factor λ", f"{project_ext.risk_lambda:.2f}")
+
+    cap_badges = " | ".join(
+        f"**V{idx}**: `[{', '.join(caps)}]`"
+        for idx, caps in enumerate(project_ext.vehicle_capabilities)
+    )
+    st.markdown(f"**Fleet Capabilities:** {cap_badges}")
+
+    disruption_labels = " | ".join(
+        f"Slot {d.slot}: `{d.event_type}` (target={d.target})"
+        for d in project_ext.disruptions
+    )
+    st.warning(f"**Scheduled Disruptions:** {disruption_labels}")
+
+
+def _render_control_tower_tabs(active_instance: Instance, project_ext: ProjectExtension) -> None:
+    """Render the 4 Smart City Delivery Control Tower tabs."""
+    tab_csp, tab_bn, tab_tower, tab_disp = st.tabs(
+        [
+            "Fleet Schedule (Task 2)",
+            "Risk & BN (Task 3)",
+            "Daily Tower & C0/C1/C2 (Task 4)",
+            "4-Tool LLM Dispatcher (Task 4)",
+        ]
+    )
+
+    with tab_csp:
+        st.subheader("OEL Core Facade (`search.plan` & `search.cost`) + Fleet CSP Shell")
+        st.caption(
+            "Verify the reusable OEL path-planner `plan(start, goals)` and `cost(a, b)` facades "
+            "before CSP scheduling (P02–P04)."
+        )
+        c1, c2, c3 = st.columns(3)
+        goal_idx = c1.selectbox(
+            "Sample Goal Stop",
+            options=list(range(len(active_instance.delivery_stops))),
+            format_func=lambda i: f"Stop {i}: {active_instance.delivery_stops[i]}",
+        )
+        target_cell = active_instance.delivery_stops[int(goal_idx)]
+        pair_cost = oel_cost(active_instance.start, target_cell, instance=active_instance)
+        plan_res = oel_plan(active_instance.start, active_instance.delivery_stops, instance=active_instance)
+        c2.metric(f"cost({active_instance.start}, {target_cell})", f"{pair_cost:.1f}")
+        c3.metric("Full Multi-Stop plan() Cost", f"{plan_res.total_cost} ({plan_res.path_length} steps)")
+        st.info("Sprint P02–P04 will add 35/139 parcel queues, constraints (a)–(f), MRV+FC & Min-Conflicts solvers here.")
+
+    with tab_bn:
+        st.subheader("Delivery Risk Bayesian Network (Task 3)")
+        st.info(
+            f"BN Extra Causes: `{list(project_ext.bn_extra_causes)}` | Risk λ = `{project_ext.risk_lambda}`. "
+            "Sprint P05–P06 will wire the 6-node DAG, 2,500-run simulator CPTs, pgmpy exact inference, "
+            "Rejection Sampling (1k vs 100k), and 3D risk heatmap overlay."
+        )
+
+    with tab_tower:
+        st.subheader("Daily Control Tower Loop & C0 vs C1 vs C2 Evaluation (Task 4)")
+        st.info(
+            f"10-slot horizon with {len(project_ext.disruptions)} scheduled disruptions. "
+            "Sprint P07 & P09 will add animated 3-vehicle 3D replay and 15-day C0/C1/C2 95% CI benchmarks."
+        )
+
+    with tab_disp:
+        st.subheader("4-Tool Control Tower LLM Dispatcher (Task 4)")
+        st.info(
+            "Sprint P08 will wire mode-aware 4-tool registration (`plan_route`, `simulate`, `reschedule`, `query_risk`), "
+            "pre-execution state validation, and 12+ natural-language request audits."
+        )
+
+
 def main() -> None:
     """Render the Single-Screen 3D Mission Control interface."""
     base_instance = load_instance()
@@ -536,6 +616,20 @@ def main() -> None:
 
     active_instance = load_active_instance(st.session_state)
     render_stamp_banner(active_instance)
+
+    mode_col, _ = st.columns([2, 3])
+    with mode_col:
+        app_mode = st.radio(
+            "Mission Mode",
+            options=["Control Tower Mode", "OEL Mode"],
+            horizontal=True,
+            key="ui_app_mode",
+            label_visibility="collapsed",
+        )
+    is_control_tower = app_mode == "Control Tower Mode"
+    project_ext = load_project_extension() if is_control_tower else None
+    if is_control_tower and project_ext is not None:
+        _render_control_tower_header(project_ext)
 
     active_algo = str(st.session_state["ui_algorithm"])
     active_heuristic = str(st.session_state["ui_heuristic"])
@@ -649,9 +743,15 @@ def main() -> None:
         dls_depth_limit=dls_limit,
         heuristic=active_heuristic,
         wa_weight=wa_weight,
+        project_mode=is_control_tower,
+        project_extension=project_ext,
     )
 
     render_3d_scene(payload, height=660)
+
+    if is_control_tower and project_ext is not None:
+        _render_control_tower_tabs(active_instance, project_ext)
+        return
 
     tab_search, tab_rival, tab_llm, tab_metrics = st.tabs(
         [

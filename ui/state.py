@@ -61,6 +61,7 @@ def init_session_state(session_state: Any, base_instance: Instance) -> None:
         "ui_llm_viewport_active": False,
         "ui_llm_selected_req_id": "R14",
         "ui_part_d_run_live": False,
+        "ui_app_mode": "Control Tower Mode",
     }
     for key, value in defaults.items():
         if key not in session_state:

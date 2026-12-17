@@ -17,7 +17,14 @@ from search import (
     solve_informed,
     solve_uninformed,
 )
-from world import Instance, SimulationResult, StochasticSimulator, generate_twists
+from world import (
+    Instance,
+    ProjectExtension,
+    SimulationResult,
+    StochasticSimulator,
+    generate_twists,
+    load_project_extension,
+)
 
 SCHEMA_VERSION: str = "1.0"
 UI_TREE_SEARCH_MAX_EXPANSIONS: int = 20_000
@@ -162,6 +169,8 @@ def build_scene_payload(
     dls_depth_limit: int = 25,
     heuristic: str = "h_dakiya",
     wa_weight: float = 1.5,
+    project_mode: bool = False,
+    project_extension: ProjectExtension | None = None,
 ) -> dict[str, Any]:
     """Serialize the city, twists, search trace, and timeline for Three.js.
 
@@ -262,7 +271,7 @@ def build_scene_payload(
                 }
             )
 
-    return {
+    payload: dict[str, Any] = {
         "schema_version": SCHEMA_VERSION,
         "stamp": config.STAMP,
         "instance": {
@@ -307,3 +316,21 @@ def build_scene_payload(
             "timeline": sim_timeline,
         },
     }
+    if project_mode or project_extension is not None:
+        ext = project_extension if project_extension is not None else load_project_extension()
+        payload["project_mode"] = {
+            "enabled": bool(project_mode),
+            "fleet_size": int(ext.fleet_size),
+            "vehicle_capacity": int(ext.vehicle_capacity),
+            "vehicle_capabilities": [list(c) for c in ext.vehicle_capabilities],
+            "charging_bays": int(ext.charging_bays),
+            "parcels_per_day": int(ext.parcels_per_day),
+            "stress_test_parcels": int(ext.stress_test_parcels),
+            "horizon_slots": int(ext.horizon_slots),
+            "risk_lambda": float(ext.risk_lambda),
+            "disruptions": [
+                {"slot": d.slot, "type": d.event_type, "target": d.target}
+                for d in ext.disruptions
+            ],
+        }
+    return payload

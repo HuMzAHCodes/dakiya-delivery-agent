@@ -16,6 +16,12 @@ from world.instance import (
     InvalidOverrideError,
     load_instance,
 )
+from world.project_instance import (
+    DisruptionEvent,
+    ProjectExtension,
+    load_project_extension,
+    load_project_instance,
+)
 from world.simulator import (
     AgentPolicyFn,
     PlannerFn,
@@ -39,10 +45,12 @@ __all__ = [
     "AgentPolicyFn",
     "BLOCKED_CELL",
     "CostMapBenchmarkResult",
+    "DisruptionEvent",
     "Instance",
     "InstanceMismatchError",
     "InvalidOverrideError",
     "PlannerFn",
+    "ProjectExtension",
     "RivalPolicyFn",
     "SimulationFrame",
     "SimulationResult",
@@ -60,6 +68,8 @@ __all__ = [
     "is_toll_budget_feasible",
     "jammer_step_cost",
     "load_instance",
+    "load_project_extension",
+    "load_project_instance",
     "minimum_toll_for_all_stops",
     "summarize_terrain_distribution",
 ]

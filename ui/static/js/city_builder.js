@@ -450,6 +450,46 @@ window.Dakiya3D = window.Dakiya3D || {};
     depot.castShadow = true;
     cityGroup.add(depot);
 
+    // Control Tower Depot Charging Bays (visible in Control Tower Mode)
+    const projectMode = payload.project_mode || {};
+    if (projectMode.enabled && Number(projectMode.charging_bays) > 0) {
+      const bayCount = Number(projectMode.charging_bays);
+      const bayGeo = new THREE.CylinderGeometry(0.22, 0.25, 0.10, 18);
+      const ringGeo = new THREE.TorusGeometry(0.24, 0.025, 8, 24);
+      const postGeo = new THREE.BoxGeometry(0.10, 0.36, 0.10);
+      for (let b = 0; b < bayCount; b += 1) {
+        const angle = (b / Math.max(1, bayCount)) * Math.PI + Math.PI * 0.25;
+        const bx = startPos.x + Math.cos(angle) * 0.72;
+        const bz = startPos.z + Math.sin(angle) * 0.72;
+
+        const bayMat = new THREE.MeshStandardMaterial({
+          color: 0x06b6d4,
+          emissive: 0x0891b2,
+          emissiveIntensity: 0.65,
+          roughness: 0.35,
+        });
+        const bayPad = new THREE.Mesh(bayGeo, bayMat);
+        bayPad.position.set(bx, startPos.y - 0.02, bz);
+        bayPad.castShadow = true;
+        cityGroup.add(bayPad);
+
+        const ringMat = new THREE.MeshBasicMaterial({ color: 0x67e8f9 });
+        const ring = new THREE.Mesh(ringGeo, ringMat);
+        ring.rotation.x = Math.PI / 2;
+        ring.position.set(bx, startPos.y + 0.04, bz);
+        cityGroup.add(ring);
+
+        const postMat = new THREE.MeshStandardMaterial({
+          color: 0x0f172a,
+          emissive: 0x22d3ee,
+          emissiveIntensity: 0.35,
+        });
+        const post = new THREE.Mesh(postGeo, postMat);
+        post.position.set(bx, startPos.y + 0.18, bz - 0.18);
+        cityGroup.add(post);
+      }
+    }
+
     // Delivery Stop Beacons (soft amber clay parcels + translucent halo column)
     const stopMarkers = [];
     const pillarGeo = new THREE.CylinderGeometry(0.14, 0.24, 1.75, 16);

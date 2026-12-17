@@ -167,7 +167,7 @@ OEL/
 
 | Sprint | Title | Project Task | Branch Name | Status | Automated Gate | 3D UI / User Visual Check | Commit Ref |
 | :--- | :--- | :--- | :--- | :---: | :--- | :--- | :--- |
-| **P01** | Repo Hygiene, `pgmpy`, `--project` Loader, `plan`/`cost` API & UI Switcher | Setup / Core API | `proj/core-facade-ui-shell` | Planned | Existing 80 OEL tests + `test_project_instance.py` | Top `OEL \| Control Tower` switcher + charging bays in 3D depot | — |
+| **P01** | Repo Hygiene, `pgmpy`, `--project` Loader, `plan`/`cost` API & UI Switcher | Setup / Core API | `proj/p01-core-facade-ui-shell` | Done | Existing 80 OEL tests + `test_project_instance.py` (`86 passed`) | Top `Control Tower Mode \| OEL Mode` switcher + 2 charging bays in 3D depot | `proj/p01-core-facade-ui-shell` |
 | **P02** | Daily (`35`) & Stress (`139`) Parcel Instances & 6-Constraint CSP Model | Task 2 | `proj/csp-model-constraints` | Planned | `pytest tests/test_csp_model.py` | Tab 1 parcel table, capabilities matrix & 3D fragile/hazmat markers | — |
 | **P03** | From-Scratch Backtracking (`MRV+FC`) & `Min-Conflicts` Solvers | Task 2 | `proj/csp-solvers` | Planned | `pytest tests/test_csp_solvers.py` | Tab 1 live solver picker, slot Gantt grid & 3D multi-vehicle paths | — |
 | **P04** | Task 2 Benchmark (`35` vs `139` Table & Scalability Analysis) | Task 2 | `proj/csp-benchmark` | Planned | `exp_task2_csp.py` + `pytest tests/test_csp_benchmark.py` | Tab 1 stamped assignments/runtime comparison & chart | — |

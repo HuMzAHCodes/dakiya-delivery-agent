@@ -1,5 +1,6 @@
 """From-scratch Part B route planning package for Dakiya."""
 
+from search.api import cost, plan
 from search.heuristics import (
     HEURISTICS,
     HeuristicFn,
@@ -48,6 +49,7 @@ __all__ = [
     "bfs",
     "check_admissibility_empirical",
     "check_consistency_empirical",
+    "cost",
     "dls",
     "get_heuristic",
     "greedy_best_first",
@@ -56,6 +58,7 @@ __all__ = [
     "h_farthest",
     "h_manhattan",
     "ids",
+    "plan",
     "solve_informed",
     "solve_uninformed",
     "ucs",
