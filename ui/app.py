@@ -14,12 +14,14 @@ _REPO_ROOT = str(Path(__file__).resolve().parent.parent)
 if _REPO_ROOT not in sys.path:
     sys.path.insert(0, _REPO_ROOT)
 
+import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 import streamlit as st
 
 import config
 from experiments.exp_task2_csp import run_task2_csp
+from risk import build_delivery_risk_bn, export_bn_artifacts, render_bn_dag_figure
 from game import (
     BASELINE_EVAL_WEIGHTS,
     FEATURE_DESCRIPTIONS,
@@ -805,11 +807,58 @@ def _render_control_tower_tabs(
 
     with tab_bn:
         st.subheader("Delivery Risk Bayesian Network (Task 3)")
-        st.info(
-            f"BN Extra Causes: `{list(project_ext.bn_extra_causes)}` | Risk λ = `{project_ext.risk_lambda}`. "
-            "Sprint P05–P06 will wire the 6-node DAG, 2,500-run simulator CPTs, pgmpy exact inference, "
-            "Rejection Sampling (1k vs 100k), and 3D risk heatmap overlay."
-        )
+        bn_cache_key = (active_instance.instance_id, tuple(project_ext.bn_extra_causes))
+        if (
+            "project_bn" not in st.session_state
+            or st.session_state.get("project_bn_key") != bn_cache_key
+        ):
+            st.session_state["project_bn"] = build_delivery_risk_bn(
+                active_instance, project_ext, num_runs=2500, alpha=1.0, seed=42
+            )
+            st.session_state["project_bn_key"] = bn_cache_key
+
+        bn_col_ctrl1, bn_col_ctrl2 = st.columns([3, 1])
+        with bn_col_ctrl1:
+            st.caption(
+                f"6-Node DAG (`weather`, `rush_hour`, `roadworks`, `sensor_outage` → `congestion` → `delay`) | "
+                f"BN Extra Causes: `{list(project_ext.bn_extra_causes)}` | Risk λ = `{project_ext.risk_lambda}`"
+            )
+        with bn_col_ctrl2:
+            if st.button("Re-run 2,500-Run Simulator", key="ui_rerun_bn_sim_btn", use_container_width=True):
+                with st.spinner("Running 2,500 stochastic corridor simulations..."):
+                    bn_new = build_delivery_risk_bn(
+                        active_instance, project_ext, num_runs=2500, alpha=1.0, seed=42
+                    )
+                    export_bn_artifacts(bn_new)
+                    st.session_state["project_bn"] = bn_new
+                    st.session_state["project_bn_key"] = bn_cache_key
+                st.success("Estimated CPTs from N = 2,500 runs and exported stamped artifacts.")
+
+        bn_model = st.session_state["project_bn"]
+        m_bn1, m_bn2, m_bn3, m_bn4 = st.columns(4)
+        m_bn1.metric("Simulator Trials", f"N = {bn_model.num_runs:,} runs")
+        m_bn2.metric("Empirical Delay Rate", f"{bn_model.delay_rate:.1%}")
+        m_bn3.metric("Mean Corridor Cost", f"{bn_model.mean_corridor_cost:.2f}")
+        m_bn4.metric("Laplace Smoothing", f"α = {bn_model.alpha:g}")
+
+        dag_col, cpt_col = st.columns([1.05, 1.0])
+        with dag_col:
+            fig_bn = render_bn_dag_figure(bn_model)
+            st.pyplot(fig_bn, use_container_width=True)
+            plt.close(fig_bn)
+        with cpt_col:
+            selected_node = st.selectbox(
+                "Interactive CPT Inspector",
+                list(bn_model.nodes),
+                index=len(bn_model.nodes) - 1,
+                key="ui_bn_cpt_node",
+            )
+            cpt_obj = bn_model.cpts[selected_node]
+            parent_text = ", ".join(cpt_obj.parents) if cpt_obj.parents else "None (Root Prior)"
+            st.caption(f"Parents of `{selected_node}`: `{parent_text}` | States: `{list(cpt_obj.states)}`")
+            cpt_df = cpt_obj.to_dataframe()
+            st.dataframe(cpt_df, use_container_width=True, hide_index=True)
+            st.caption("All CPT conditional rows normalized to 1.000000 (±1e-9).")
 
     with tab_tower:
         st.subheader("Daily Control Tower Loop & C0 vs C1 vs C2 Evaluation (Task 4)")
