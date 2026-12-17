@@ -78,12 +78,19 @@ START_OVERRIDE: tuple[int, int] | None = None
 DELIVERY_STOPS_OVERRIDE: list[tuple[int, int]] | None = None
 
 # ---------------------------------------------------------------------------
-# Twist flags
+# Twist flags and parameters
 # ---------------------------------------------------------------------------
 
 TOLLS_ENABLED: bool = True          # assigned twist: toll gates with a budget (D-6)
 WIND_ENABLED: bool = True           # assigned twist: wind drift (D-7)
 THIRD_TWIST_ENABLED: bool = False   # our own twist, off until the instructor approves it (D-8)
+
+WIND_PROBABILITY: float = 0.15      # probability of a downwind 1-cell drift per move
+JAMMER_RADIUS: int = 2              # Euclidean radius around fixed Signal Jammer towers
+RIVAL_JAMMER_RADIUS: int = 3        # Euclidean radius around the moving Interceptor
+JAMMER_COST: int = 2                # extra stabilization cost per step inside a jammer zone
+JAMMER_SLIP_MULTIPLIER: float = 2.0 # local slip multiplier inside jammer zones
+JAMMER_MAX_SLIP: float = 0.60       # upper cap on effective jammer slip probability
 
 # ---------------------------------------------------------------------------
 # Experiments
