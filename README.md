@@ -36,7 +36,7 @@ python oel_instance.py 454989 467959 465115
 | Delivery stops | (6, 17), (17, 20), (3, 10) |
 | Rival | interceptor, search depth 3 |
 | Slip probability | 0.22 |
-| Twists | toll gates with budget, wind drift (+ our own third twist) |
+| Twists | toll gates with budget (`8`), wind drift (`0.15`), and our custom 3rd twist: **Signal Jammer Zones** (`jammer_zones`: fixed towers radius `2` + dynamic Interceptor interference radius `3`, `+2` stabilization cost & `2×` local slip capped at `0.60`) |
 
 ## Setup
 
@@ -65,29 +65,30 @@ Every tunable parameter (slip probability, wind, toll budget, twist flags, seeds
 
 ```
 oel_instance.py     instructor's generator (unchanged)
-config.py           group members, stamp, every tunable parameter
-world/              Part A: instance loading, cost map, twists, simulator
-search/             Part B: search problem, BFS/UCS/DLS/IDS/Greedy/A*, heuristics
-game/               Part C: reduced game, Minimax, Alpha-Beta, evaluation, tournament
-llm_agent/          Part D: Gemini dispatcher, tools, validation layer, requests
-experiments/        one script per report table or figure
-ui/                 Part E: Streamlit app
-tests/              pytest tests
-outputs/            generated figures and tables (made by run_all.py, not committed)
-run_all.py          single command that reproduces the report
+config.py           group members, stamp, every tunable parameter & live overrides
+world/              Part A: instance loading, vectorized cost map, twists (tolls, wind, jammers), stochastic simulator
+search/             Part B: single-search problem, BFS/UCS/DLS/IDS/Greedy/A*/wA*, h_dakiya & baselines
+game/               Part C: 11x11 reduced game, Minimax, Alpha-Beta, 4-feature eval tuning, 30-game tournament
+llm_agent/          Part D: Gemini dispatcher, 3 tools, Pydantic + Instance Gate validator, 20-request eval
+experiments/        Part A-E experiment scripts (with 95% Wilson/Student-t CIs, ablation, stress regimes)
+ui/                 Part E: Streamlit + Three.js 3D Mission Control UI (ui/app.py, ui/payloads.py, ui/static/)
+tests/              pytest unit & integration suite (80+ tests)
+docs/               IEEE final report (oel_final_report.md), viva playbook (viva_playbook.md), sprint plan
+outputs/            generated figures, CSVs, MD tables & manifest (made by run_all.py)
+run_all.py          single command that reproduces every table and figure (~4.6 min offline)
 ```
 
 ## Roadmap
 
 | Phase | Delivers | Status |
-| --- | --- | --- |
-| 0 | Repo, docs, instance | In progress |
-| A | World model, vectorised cost map + benchmark, PEAS, environment analysis | Not started |
-| B | Six search algorithms, own heuristic, comparisons | Not started |
-| C | Reduced game, Minimax, Alpha-Beta, evaluation function, 30-game tournament | Not started |
-| E | Streamlit UI, run_all.py, experiments with 95% CIs | Not started |
-| D | Gemini dispatcher, tools, validation layer, 20 requests | Not started |
-| R | IEEE report, viva preparation | Not started |
+| :--- | :--- | :--- |
+| 0 | Repo, `.venv`, docs, official `de0537b9` instance, 3D UI baseline | Done |
+| A | Vectorized cost map (`30.3×–105.1×`), PEAS, twists (`tolls`, `wind`, `jammer_zones`), stochastic simulator | Done |
+| B | 6 from-scratch search algorithms + `wA*`, `h_dakiya` proof & consistency audit (`3,631` vs `14,804` UCS) | Done |
+| C | `11×11` reduced game, Minimax vs Alpha-Beta (`51.16%` pruning at d=3), 4-feature eval tuning, 30-game tournament | Done |
+| D | Gemini dispatcher (`gemini-3.1-flash-lite`), 3 tools, Pydantic + Instance Gate (`75% → 95%` compliance, `0` crashes), SRA traces | Done |
+| E | 3D Mission Control UI, `run_all.py` (`278.42s`), 30-scenario 95% CI benchmarks, ablation (`-32.1%` nodes) & stress analysis | Done |
+| R | IEEE Final Report ([docs/oel_final_report.md](docs/oel_final_report.md)), Ethics & Viva Playbook ([docs/viva_playbook.md](docs/viva_playbook.md)) | Done |
 
 ## Rules we follow
 

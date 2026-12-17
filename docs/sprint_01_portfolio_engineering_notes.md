@@ -643,3 +643,47 @@ Each statement follows:
 - *Engineered a 30-scenario statistical evaluation and heuristic ablation pipeline (`experiments/exp_part_e.py`) with exact Student-$t$ and Wilson `95%` confidence intervals, demonstrating that custom `h_dakiya` (Prim's MST + stop-entry bonus) cuts `A*` node expansions by **`32.1%` (`4767.8 -> 3235.7`)** vs Manhattan and raises constrained-budget solvability from **`60.0%` (`UCS`) to `100.0%`**.*
 - *Quantified stochastic failure thresholds across `4` adversarial noise regimes (`slip=0.50`, `wind=0.30`, `budget=0`) and accelerated experiment throughput via $O(V)$ BFS reachability pre-checks and bounded replanning (`max_expansions=3_500`), revealing a **`60.0% -> 13.3%`** rollout collapse and **`2.3x` replanning surge (`14.40 -> 32.73`)** under extreme storm drift.*
 - *Built a single-command reproducible orchestrator (`run_all.py`) and Streamlit Viva Snapshot dashboard (`ui/app.py`) executing Parts A–E end-to-end in **`278.42s`** with stamped CSV/Markdown/PNG/JSON manifests (`80/80` `pytest` pass).*
+
+
+---
+
+# Part XII — Sprint 12: IEEE Final Technical Report, Ethics Reflection, Viva Playbook & Live Parameter Drill (`docs/ieee-report-viva`)
+
+## 39. Architectural & Engineering Decisions
+
+### 39.1 IEEE-Structured Technical Report & Zero-Fabrication Traceability (`docs/oel_final_report.md`)
+* **End-to-End Evidence Grounding:** Authored an IEEE-structured technical report (`Abstract`, Sections `I–VII`, `References`) synthesizing Parts A–E on official seeded instance `de0537b9` (`33 × 33` grid, `slip = 0.22`, `wind = 0.15`, `toll_budget = 8`). Every table, `95%` Wilson/Student-$t$ confidence interval, mathematical admissibility proof for `h_dakiya`, Lab-3 Sense–Reason–Act trace (`R03`, `R14`), and figure reference (`outputs/part_a/`–`outputs/part_e/`, `outputs/part_d_comparison.png`) was transcribed directly from clean `python run_all.py` outputs with zero post-hoc edits.
+* **Ethics & Societal Safeguards (Section VII):** Documented concrete failure impacts across three affected stakeholder groups—end recipients of time-critical parcels, couriers/road users exposed to high-slip/storm corridors (`13.33%` completion under `Extreme Storm`), and municipal infrastructure—paired with four implemented technical safeguards: deterministic Pydantic + Instance Gate pre-execution validation (`llm_agent/validator.py`), exact multi-stop Dijkstra toll feasibility (`minimum_toll_for_all_stops`), human-in-the-loop escalation on impossible waypoints (`R14`), and stamped reproducible audit logs (`config.STAMP`).
+
+### 39.2 Viva Playbook & Live Parameter Override Drill (`docs/viva_playbook.md`, `config.py`)
+* **Dual-Path 5-Minute Live Modification Protocol:** Engineered `docs/viva_playbook.md` around `config.py`'s single-point override flags (`SLIP_PROBABILITY_OVERRIDE`, `START_OVERRIDE`, `DELIVERY_STOPS_OVERRIDE`), providing both a `~15s` interactive Tab 4 `"Run Viva Snapshot"` UI demonstration path and a full CLI `run_all.py` reproduction path.
+* **Cross-Part Readiness & Line-by-Line Defense:** Mapped primary module ownership across all three group members (`Muhammad Hamza Haider (454989)`, `Muhammad Azfar (467959)`, `Abdullah Saeed (465115)`) while structuring an examiner Q&A bank covering cross-part defenses (`h_dakiya` admissibility/ablation, `slip = 0.50` failure collapse, Alpha-Beta move-ordering sensitivity, `R14` Raw vs. Validated LLM trace, `20.0 KB` IDS memory advantage, and `jammer_zones` mechanics).
+
+### 39.3 Documentation Sync (`README.md`, `docs/oel_master_sprint_plan.md`)
+* **Repository-Wide Consistency:** Synchronized `README.md` with the implemented 12-sprint architecture (`world/`, `search/`, `game/`, `llm_agent/`, `experiments/`, `ui/static/`, `tests/`, `docs/`, `run_all.py`), documented the custom 3rd twist (`jammer_zones`: fixed radius-`2` towers + dynamic radius-`3` Interceptor interference, `+2` stabilization cost, `2×` local slip capped at `0.60`), and marked all OEL phases (`0, A, B, C, D, E, R`) and Sprints `S01–S12` `Done` in `docs/oel_master_sprint_plan.md`.
+
+---
+
+## 40. Quantified Outcomes & Explicit Scope (Sprint 12)
+
+### 40.1 Timed Live Modification Drill (`SLIP_PROBABILITY_OVERRIDE = 0.5` vs. Baseline `0.22`)
+| Verification Run | `slip_probability` | Total `run_all.py` Runtime | Part C Hybrid Win Rate (`95%` Wilson CI) | Part E Baseline Rollout Success (`95%` CI) | Mean Slips / Replans (Part E Baseline) |
+| :--- | :---: | :---: | :---: | :---: | :---: |
+| **Viva Drill (`SLIP_PROBABILITY_OVERRIDE = 0.5`)** | `0.50` | `367.88s` (`6m 08s`) | **`0.0%`** `[0.0%, 11.4%]` *(Part C: `68.57s`)* | **`13.33%`** `[3.7%, 37.9%]` | `29.73` / `32.93` |
+| **Restored Clean Baseline (`None` -> `0.22`)** | `0.22` | `287.06s` (`4m 47s`) | **`23.3%`** `[11.8%, 40.9%]` *(Part C: `38.17s`)* | **`60.00%`** `[35.8%, 80.2%]` | `9.80` / `14.40` |
+
+* **Drill Takeaway:** Raising `SLIP_PROBABILITY_OVERRIDE` to `0.50` in `config.py` increased full `run_all.py` runtime by `+80.82s` (`+28.2%`) due to `2.3×` higher replanning frequency (`14.40 -> 32.93`), collapsed Part C Hybrid win rate from `23.3%` to `0.0%`, and collapsed Part E rollout completion from `60.00%` to `13.33%`. Restoring `SLIP_PROBABILITY_OVERRIDE = None` and re-running `run_all.py` cleanly reproduced the `de0537b9` baseline in `287.06s` (`< 5 min`).
+
+### 40.2 Final Automated Gate (`pytest -v`)
+* **Full Test Suite (`.\.venv\Scripts\python.exe -m pytest -v`):** **`80/80` tests passed in `421.33s` (`0:07:01`)** with `0` failures and `0` skipped tests after restoring `SLIP_PROBABILITY_OVERRIDE = None`.
+
+### 40.3 Explicitly Unquantified Items (Sprint 12)
+- **Live Chrome DevTools Visual Attach in Sprint 12:** Launching `streamlit run ui/app.py` returned `Port 8501 is not available` and the browser subagent could not connect to Chrome (`DevToolsActivePort` missing because remote debugging was not enabled in the local Chrome session); UI behavior in Sprint 12 is verified via `tests/test_ui_payloads.py` (`AppTest`), while interactive Chrome visual inspection of the final Sprint 12 session remains **unquantified**.
+
+---
+
+## 41. Sprint 12 ATS-Friendly Resume Bullets
+
+- *Authored an IEEE-structured technical report (`docs/oel_final_report.md`) and ethics impact assessment synthesizing `5` experimental pipelines across `30`-scenario benchmarks, proving `h_dakiya` admissibility and documenting a `75.0% -> 95.0%` LLM dispatcher compliance gain (`4 -> 0` crashes) with zero post-hoc metric edits.*
+- *Executed a live parameter-override stress drill (`SLIP_PROBABILITY_OVERRIDE = 0.50` via `config.py` and `run_all.py`), quantifying a `23.3% -> 0.0%` adversarial tournament win collapse and a `60.0% -> 13.3%` stochastic rollout drop (`2.3x` replanning surge) before restoring the `< 5 min` (`287.06s`) reproducible baseline.*
+- *Standardized project onboarding, viva readiness (`docs/viva_playbook.md`), and end-to-end verification (`README.md`, `docs/oel_master_sprint_plan.md`), achieving `80/80` passing `pytest` integration tests (`421.33s`) across search, game-tree, LLM validation, and 3D UI layers.*
