@@ -490,6 +490,31 @@ window.Dakiya3D = window.Dakiya3D || {};
       }
     }
 
+    // Control Tower Special Parcel Markers (hazmat / fragile / standard)
+    const projectParcels = Array.isArray(projectMode.parcels) ? projectMode.parcels : [];
+    if (projectMode.enabled && projectParcels.length > 0) {
+      const classColors = {
+        hazmat: { color: 0xf43f5e, emissive: 0xe11d48, y: 0.56, r: 0.16 },
+        fragile: { color: 0xa855f7, emissive: 0x7e22ce, y: 0.62, r: 0.16 },
+        standard: { color: 0x38bdf8, emissive: 0x0284c7, y: 0.44, r: 0.11 },
+      };
+      const beaconGeo = new THREE.OctahedronGeometry(1, 0);
+      projectParcels.forEach((p) => {
+        const spec = classColors[p.parcel_class] || classColors.standard;
+        const pos = ns.gridToWorld(p.row, p.col, N, spec.y);
+        const mat = new THREE.MeshStandardMaterial({
+          color: spec.color,
+          emissive: spec.emissive,
+          emissiveIntensity: p.parcel_class === "standard" ? 0.35 : 0.7,
+          roughness: 0.3,
+        });
+        const marker = new THREE.Mesh(beaconGeo, mat);
+        marker.scale.setScalar(spec.r);
+        marker.position.copy(pos);
+        cityGroup.add(marker);
+      });
+    }
+
     // Delivery Stop Beacons (soft amber clay parcels + translucent halo column)
     const stopMarkers = [];
     const pillarGeo = new THREE.CylinderGeometry(0.14, 0.24, 1.75, 16);

@@ -171,6 +171,7 @@ def build_scene_payload(
     wa_weight: float = 1.5,
     project_mode: bool = False,
     project_extension: ProjectExtension | None = None,
+    project_parcels: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Serialize the city, twists, search trace, and timeline for Three.js.
 
@@ -332,5 +333,6 @@ def build_scene_payload(
                 {"slot": d.slot, "type": d.event_type, "target": d.target}
                 for d in ext.disruptions
             ],
+            "parcels": list(project_parcels) if project_parcels is not None else [],
         }
     return payload

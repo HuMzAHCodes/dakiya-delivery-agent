@@ -42,6 +42,13 @@ from llm_agent import (
     replay_single_recorded_request,
     run_part_d_evaluation,
 )
+from scheduling import (
+    RULE_LABELS,
+    FleetSchedulingProblem,
+    ParcelTask,
+    generate_daily_parcels,
+    generate_stress_test_parcels,
+)
 from search import (
     DeliverySearchProblem,
     INFORMED_ALGORITHMS,
@@ -532,6 +539,19 @@ def _cached_part_b_comparison(
     return pd.DataFrame(rows)
 
 
+@st.cache_data(show_spinner=False)
+def _cached_project_parcels(
+    _instance: Instance,
+    _ext: ProjectExtension,
+    instance_id: str,
+    dataset: str,
+) -> tuple[ParcelTask, ...]:
+    del instance_id
+    if dataset == "Stress-Test (139)":
+        return generate_stress_test_parcels(_instance, _ext)
+    return generate_daily_parcels(_instance, _ext)
+
+
 def _render_control_tower_header(project_ext: ProjectExtension) -> None:
     """Render the Control Tower fleet, capacity, and disruption summary header."""
     m_cols = st.columns(6)
@@ -555,7 +575,11 @@ def _render_control_tower_header(project_ext: ProjectExtension) -> None:
     st.warning(f"**Scheduled Disruptions:** {disruption_labels}")
 
 
-def _render_control_tower_tabs(active_instance: Instance, project_ext: ProjectExtension) -> None:
+def _render_control_tower_tabs(
+    active_instance: Instance,
+    project_ext: ProjectExtension,
+    parcels: tuple[ParcelTask, ...],
+) -> None:
     """Render the 4 Smart City Delivery Control Tower tabs."""
     tab_csp, tab_bn, tab_tower, tab_disp = st.tabs(
         [
@@ -567,23 +591,72 @@ def _render_control_tower_tabs(active_instance: Instance, project_ext: ProjectEx
     )
 
     with tab_csp:
-        st.subheader("OEL Core Facade (`search.plan` & `search.cost`) + Fleet CSP Shell")
-        st.caption(
-            "Verify the reusable OEL path-planner `plan(start, goals)` and `cost(a, b)` facades "
-            "before CSP scheduling (P02–P04)."
+        st.subheader("Task 2 — Fleet Scheduling CSP Model & 6-Constraint Matrix")
+        ds_col, stat1, stat2, stat3 = st.columns([2, 1, 1, 1])
+        ds_col.radio(
+            "Workload Dataset",
+            options=["Daily (35)", "Stress-Test (139)"],
+            horizontal=True,
+            key="ui_csp_dataset",
         )
-        c1, c2, c3 = st.columns(3)
-        goal_idx = c1.selectbox(
-            "Sample Goal Stop",
-            options=list(range(len(active_instance.delivery_stops))),
-            format_func=lambda i: f"Stop {i}: {active_instance.delivery_stops[i]}",
-        )
-        target_cell = active_instance.delivery_stops[int(goal_idx)]
-        pair_cost = oel_cost(active_instance.start, target_cell, instance=active_instance)
-        plan_res = oel_plan(active_instance.start, active_instance.delivery_stops, instance=active_instance)
-        c2.metric(f"cost({active_instance.start}, {target_cell})", f"{pair_cost:.1f}")
-        c3.metric("Full Multi-Stop plan() Cost", f"{plan_res.total_cost} ({plan_res.path_length} steps)")
-        st.info("Sprint P02–P04 will add 35/139 parcel queues, constraints (a)–(f), MRV+FC & Min-Conflicts solvers here.")
+        n_std = sum(1 for p in parcels if p.parcel_class == "standard")
+        n_haz = sum(1 for p in parcels if p.parcel_class == "hazmat")
+        n_frag = sum(1 for p in parcels if p.parcel_class == "fragile")
+        stat1.metric("Standard (Blue)", str(n_std))
+        stat2.metric("Hazmat (Crimson)", str(n_haz))
+        stat3.metric("Fragile (Violet)", str(n_frag))
+
+        problem = FleetSchedulingProblem(active_instance, project_ext, parcels)
+        cap_rows = [
+            {
+                "Vehicle": v.name,
+                "Standard": "Yes" if "standard" in v.capabilities else "No",
+                "Hazmat": "Yes" if "hazmat" in v.capabilities else "No",
+                "Fragile": "Yes" if "fragile" in v.capabilities else "No",
+                "Slot Capacity": v.capacity,
+                "Wave Toll Allowance": v.toll_allowance,
+            }
+            for v in problem.vehicles
+        ]
+        rule_rows = [
+            {"Rule ID": code, "Formal CSP Constraint": desc}
+            for code, desc in RULE_LABELS.items()
+        ]
+        c_left, c_right = st.columns(2)
+        with c_left:
+            st.caption("Fleet Capability & Allowance Matrix")
+            st.dataframe(pd.DataFrame(cap_rows), use_container_width=True, hide_index=True)
+        with c_right:
+            st.caption("Formal Constraints (a)–(f)")
+            st.dataframe(pd.DataFrame(rule_rows), use_container_width=True, hide_index=True)
+
+        parcel_rows = [
+            {
+                "Parcel": p.parcel_id,
+                "Class": p.parcel_class,
+                "Drop Cell": f"({p.destination[0]}, {p.destination[1]})",
+                "Time Window": f"[{p.window_start}, {p.window_end}]",
+                "Depot A* Cost": round(p.depot_cost, 1),
+                "Est. Toll": p.estimated_toll,
+            }
+            for p in parcels
+        ]
+        st.caption(f"Generated Parcel Queue ({len(parcels)} parcels)")
+        st.dataframe(pd.DataFrame(parcel_rows), use_container_width=True, hide_index=True, height=260)
+
+        with st.expander("OEL Core Facade Quick Check (search.plan & search.cost)", expanded=False):
+            c1, c2, c3 = st.columns(3)
+            goal_idx = c1.selectbox(
+                "Sample Goal Stop",
+                options=list(range(len(active_instance.delivery_stops))),
+                format_func=lambda i: f"Stop {i}: {active_instance.delivery_stops[i]}",
+            )
+            target_cell = active_instance.delivery_stops[int(goal_idx)]
+            pair_cost = oel_cost(active_instance.start, target_cell, instance=active_instance)
+            plan_res = oel_plan(active_instance.start, active_instance.delivery_stops, instance=active_instance)
+            c2.metric(f"cost({active_instance.start}, {target_cell})", f"{pair_cost:.1f}")
+            c3.metric("Full Multi-Stop plan() Cost", f"{plan_res.total_cost} ({plan_res.path_length} steps)")
+        st.info("Sprint P03 will add from-scratch MRV+FC & Min-Conflicts solvers + live 3D multi-vehicle slot routes here.")
 
     with tab_bn:
         st.subheader("Delivery Risk Bayesian Network (Task 3)")
@@ -628,8 +701,26 @@ def main() -> None:
         )
     is_control_tower = app_mode == "Control Tower Mode"
     project_ext = load_project_extension() if is_control_tower else None
+    project_parcels: tuple[ParcelTask, ...] = ()
+    project_parcel_dicts: list[dict[str, Any]] = []
     if is_control_tower and project_ext is not None:
         _render_control_tower_header(project_ext)
+        selected_dataset = str(st.session_state.get("ui_csp_dataset", "Daily (35)"))
+        project_parcels = _cached_project_parcels(
+            active_instance,
+            project_ext,
+            active_instance.instance_id,
+            selected_dataset,
+        )
+        project_parcel_dicts = [
+            {
+                "parcel_id": p.parcel_id,
+                "row": p.destination[0],
+                "col": p.destination[1],
+                "parcel_class": p.parcel_class,
+            }
+            for p in project_parcels
+        ]
 
     active_algo = str(st.session_state["ui_algorithm"])
     active_heuristic = str(st.session_state["ui_heuristic"])
@@ -745,12 +836,13 @@ def main() -> None:
         wa_weight=wa_weight,
         project_mode=is_control_tower,
         project_extension=project_ext,
+        project_parcels=project_parcel_dicts if is_control_tower else None,
     )
 
     render_3d_scene(payload, height=660)
 
     if is_control_tower and project_ext is not None:
-        _render_control_tower_tabs(active_instance, project_ext)
+        _render_control_tower_tabs(active_instance, project_ext, project_parcels)
         return
 
     tab_search, tab_rival, tab_llm, tab_metrics = st.tabs(
