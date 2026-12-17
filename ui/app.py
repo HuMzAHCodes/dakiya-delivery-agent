@@ -44,10 +44,14 @@ from llm_agent import (
 )
 from scheduling import (
     RULE_LABELS,
+    CSPSolveResult,
     FleetSchedulingProblem,
     ParcelTask,
+    build_slot_routes,
     generate_daily_parcels,
     generate_stress_test_parcels,
+    solve_backtracking_mrv_fc,
+    solve_min_conflicts,
 )
 from search import (
     DeliverySearchProblem,
@@ -552,6 +556,49 @@ def _cached_project_parcels(
     return generate_daily_parcels(_instance, _ext)
 
 
+@st.cache_data(show_spinner=False)
+def _cached_csp_solve(
+    _instance: Instance,
+    _ext: ProjectExtension,
+    _parcels: tuple[ParcelTask, ...],
+    instance_id: str,
+    dataset: str,
+    solver_name: str,
+) -> CSPSolveResult:
+    del instance_id, dataset
+    problem = FleetSchedulingProblem(_instance, _ext, _parcels)
+    if solver_name == "Backtracking (MRV+FC)":
+        return solve_backtracking_mrv_fc(problem)
+    return solve_min_conflicts(problem)
+
+
+@st.cache_data(show_spinner=False)
+def _cached_slot_routes(
+    _instance: Instance,
+    _ext: ProjectExtension,
+    _parcels: tuple[ParcelTask, ...],
+    schedule_items: tuple[tuple[str, tuple[int, int]], ...],
+    slot: int,
+    instance_id: str,
+) -> list[dict[str, Any]]:
+    del instance_id
+    problem = FleetSchedulingProblem(_instance, _ext, _parcels)
+    routes = build_slot_routes(problem, dict(schedule_items), slot)
+    colors = {0: "#10b981", 1: "#f59e0b", 2: "#a855f7"}
+    return [
+        {
+            "vehicle_id": v_id,
+            "name": f"V{v_id}",
+            "color": colors.get(v_id, "#38bdf8"),
+            "path": [[r, c] for r, c in res.path],
+            "total_cost": int(res.total_cost),
+            "steps": int(res.path_length),
+        }
+        for v_id, res in sorted(routes.items())
+        if res.success and res.path
+    ]
+
+
 def _render_control_tower_header(project_ext: ProjectExtension) -> None:
     """Render the Control Tower fleet, capacity, and disruption summary header."""
     m_cols = st.columns(6)
@@ -579,6 +626,8 @@ def _render_control_tower_tabs(
     active_instance: Instance,
     project_ext: ProjectExtension,
     parcels: tuple[ParcelTask, ...],
+    csp_result: CSPSolveResult,
+    slot_routes: list[dict[str, Any]],
 ) -> None:
     """Render the 4 Smart City Delivery Control Tower tabs."""
     tab_csp, tab_bn, tab_tower, tab_disp = st.tabs(
@@ -642,7 +691,71 @@ def _render_control_tower_tabs(
             for p in parcels
         ]
         st.caption(f"Generated Parcel Queue ({len(parcels)} parcels)")
-        st.dataframe(pd.DataFrame(parcel_rows), use_container_width=True, hide_index=True, height=260)
+        st.dataframe(pd.DataFrame(parcel_rows), use_container_width=True, hide_index=True, height=240)
+
+        st.divider()
+        st.subheader("Live CSP Solver, Vehicle × Slot Gantt & 3D Slot Routes")
+        s_col1, s_col2 = st.columns([2, 1])
+        s_col1.radio(
+            "From-Scratch CSP Solver",
+            options=["Min-Conflicts", "Backtracking (MRV+FC)"],
+            horizontal=True,
+            key="ui_csp_solver",
+        )
+        selected_slot = int(
+            s_col2.selectbox(
+                "3D Route Slot",
+                options=list(range(project_ext.horizon_slots)),
+                format_func=lambda s: f"Slot {s}",
+                key="ui_csp_selected_slot",
+            )
+        )
+
+        ver = csp_result.verification
+        k1, k2, k3, k4, k5 = st.columns(5)
+        k1.metric("Status", "Solved" if csp_result.solved else ("Timed Out" if csp_result.timed_out else "Partial"))
+        k2.metric("Violations", str(len(ver.violations)))
+        k3.metric("Assignments Tried", f"{csp_result.assignments_tried:,}")
+        k4.metric("Backtracks", f"{csp_result.backtracks:,}")
+        k5.metric("Runtime", f"{csp_result.runtime_ms:.1f} ms")
+
+        if not csp_result.solved and ver.violations:
+            st.warning(f"Remaining constraint violations: {ver.counts_by_rule}")
+
+        # Build 3x10 Vehicle x Slot Gantt matrix
+        parcel_map = {p.parcel_id: p for p in parcels}
+        gantt_rows: list[dict[str, Any]] = []
+        for v in problem.vehicles:
+            row: dict[str, Any] = {"Vehicle": f"{v.name} ({'/'.join(c[0].upper() for c in v.capabilities)})"}
+            for s in range(project_ext.horizon_slots):
+                wave = [
+                    parcel_map[pid]
+                    for pid, (vid, sl) in csp_result.schedule.items()
+                    if vid == v.vehicle_id and sl == s and pid in parcel_map
+                ]
+                if not wave:
+                    row[f"S{s}"] = "—"
+                else:
+                    c_s = sum(1 for p in wave if p.parcel_class == "standard")
+                    c_h = sum(1 for p in wave if p.parcel_class == "hazmat")
+                    c_f = sum(1 for p in wave if p.parcel_class == "fragile")
+                    row[f"S{s}"] = f"{len(wave)} ({c_s}S/{c_h}H/{c_f}F)"
+            gantt_rows.append(row)
+        bay_row: dict[str, Any] = {"Vehicle": "Charging Bays Used"}
+        for s in range(project_ext.horizon_slots):
+            bay_row[f"S{s}"] = f"{ver.slot_bays_used.get(s, 0)}/{problem.active_charging_bays(s)}"
+        gantt_rows.append(bay_row)
+        st.caption("Vehicle × Slot Dispatch Gantt Matrix")
+        st.dataframe(pd.DataFrame(gantt_rows), use_container_width=True, hide_index=True)
+
+        if slot_routes:
+            route_summary = " | ".join(
+                f"**{r['name']}**: {r['steps']} steps (cost {r['total_cost']})"
+                for r in slot_routes
+            )
+            st.success(f"3D Viewport tracing **Slot {selected_slot}** routes: {route_summary}")
+        else:
+            st.info(f"No vehicles scheduled to depart in Slot {selected_slot}.")
 
         with st.expander("OEL Core Facade Quick Check (search.plan & search.cost)", expanded=False):
             c1, c2, c3 = st.columns(3)
@@ -656,7 +769,6 @@ def _render_control_tower_tabs(
             plan_res = oel_plan(active_instance.start, active_instance.delivery_stops, instance=active_instance)
             c2.metric(f"cost({active_instance.start}, {target_cell})", f"{pair_cost:.1f}")
             c3.metric("Full Multi-Stop plan() Cost", f"{plan_res.total_cost} ({plan_res.path_length} steps)")
-        st.info("Sprint P03 will add from-scratch MRV+FC & Min-Conflicts solvers + live 3D multi-vehicle slot routes here.")
 
     with tab_bn:
         st.subheader("Delivery Risk Bayesian Network (Task 3)")
@@ -703,9 +815,13 @@ def main() -> None:
     project_ext = load_project_extension() if is_control_tower else None
     project_parcels: tuple[ParcelTask, ...] = ()
     project_parcel_dicts: list[dict[str, Any]] = []
+    csp_solve_result: CSPSolveResult | None = None
+    slot_vehicle_routes: list[dict[str, Any]] = []
     if is_control_tower and project_ext is not None:
         _render_control_tower_header(project_ext)
         selected_dataset = str(st.session_state.get("ui_csp_dataset", "Daily (35)"))
+        selected_solver = str(st.session_state.get("ui_csp_solver", "Min-Conflicts"))
+        selected_slot = int(st.session_state.get("ui_csp_selected_slot", 0))
         project_parcels = _cached_project_parcels(
             active_instance,
             project_ext,
@@ -721,6 +837,22 @@ def main() -> None:
             }
             for p in project_parcels
         ]
+        csp_solve_result = _cached_csp_solve(
+            active_instance,
+            project_ext,
+            project_parcels,
+            active_instance.instance_id,
+            selected_dataset,
+            selected_solver,
+        )
+        slot_vehicle_routes = _cached_slot_routes(
+            active_instance,
+            project_ext,
+            project_parcels,
+            tuple(sorted(csp_solve_result.schedule.items())),
+            selected_slot,
+            active_instance.instance_id,
+        )
 
     active_algo = str(st.session_state["ui_algorithm"])
     active_heuristic = str(st.session_state["ui_heuristic"])
@@ -837,12 +969,19 @@ def main() -> None:
         project_mode=is_control_tower,
         project_extension=project_ext,
         project_parcels=project_parcel_dicts if is_control_tower else None,
+        project_vehicle_routes=slot_vehicle_routes if is_control_tower else None,
     )
 
     render_3d_scene(payload, height=660)
 
-    if is_control_tower and project_ext is not None:
-        _render_control_tower_tabs(active_instance, project_ext, project_parcels)
+    if is_control_tower and project_ext is not None and csp_solve_result is not None:
+        _render_control_tower_tabs(
+            active_instance,
+            project_ext,
+            project_parcels,
+            csp_solve_result,
+            slot_vehicle_routes,
+        )
         return
 
     tab_search, tab_rival, tab_llm, tab_metrics = st.tabs(

@@ -63,6 +63,8 @@ def init_session_state(session_state: Any, base_instance: Instance) -> None:
         "ui_part_d_run_live": False,
         "ui_app_mode": "Control Tower Mode",
         "ui_csp_dataset": "Daily (35)",
+        "ui_csp_solver": "Min-Conflicts",
+        "ui_csp_selected_slot": 0,
     }
     for key, value in defaults.items():
         if key not in session_state:

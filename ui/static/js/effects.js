@@ -25,22 +25,50 @@ window.Dakiya3D = window.Dakiya3D || {};
       scene.add(wavePulse);
     }
 
-    // 2. Planned Route 3D Ribbon (high-contrast bright orange-coral tube with subtle glow)
+    // 2. Planned Route 3D Ribbon (multi-vehicle in Control Tower Mode, or single-vehicle coral tube in OEL Mode)
+    const vehicleRoutes =
+      payload.project_mode &&
+      payload.project_mode.enabled &&
+      Array.isArray(payload.project_mode.vehicle_routes)
+        ? payload.project_mode.vehicle_routes
+        : [];
     let routeTube = null;
-    const path = search.planned_path || [];
-    if (path.length >= 2) {
-      const points = path.map(([r, c]) => ns.gridToWorld(r, c, N, 0.30));
-      const curve = new THREE.CatmullRomCurve3(points, false, "catmullrom", 0.18);
-      const tubeGeo = new THREE.TubeGeometry(curve, Math.min(path.length * 4, 480), 0.125, 10, false);
-      const tubeMat = new THREE.MeshStandardMaterial({
-        color: 0xf97316,
-        emissive: 0xea580c,
-        emissiveIntensity: 0.45,
-        roughness: 0.32,
+    if (vehicleRoutes.length > 0) {
+      vehicleRoutes.forEach((vr) => {
+        const vPath = vr.path || [];
+        if (vPath.length < 2) return;
+        const yOff = 0.27 + (Number(vr.vehicle_id) || 0) * 0.06;
+        const points = vPath.map(([r, c]) => ns.gridToWorld(r, c, N, yOff));
+        const curve = new THREE.CatmullRomCurve3(points, false, "catmullrom", 0.18);
+        const tubeGeo = new THREE.TubeGeometry(curve, Math.min(vPath.length * 4, 480), 0.10, 8, false);
+        const col = new THREE.Color(vr.color || "#f97316");
+        const tubeMat = new THREE.MeshStandardMaterial({
+          color: col,
+          emissive: col,
+          emissiveIntensity: 0.42,
+          roughness: 0.32,
+        });
+        const mesh = new THREE.Mesh(tubeGeo, tubeMat);
+        mesh.castShadow = true;
+        scene.add(mesh);
+        if (!routeTube) routeTube = mesh;
       });
-      routeTube = new THREE.Mesh(tubeGeo, tubeMat);
-      routeTube.castShadow = true;
-      scene.add(routeTube);
+    } else {
+      const path = search.planned_path || [];
+      if (path.length >= 2) {
+        const points = path.map(([r, c]) => ns.gridToWorld(r, c, N, 0.30));
+        const curve = new THREE.CatmullRomCurve3(points, false, "catmullrom", 0.18);
+        const tubeGeo = new THREE.TubeGeometry(curve, Math.min(path.length * 4, 480), 0.125, 10, false);
+        const tubeMat = new THREE.MeshStandardMaterial({
+          color: 0xf97316,
+          emissive: 0xea580c,
+          emissiveIntensity: 0.45,
+          roughness: 0.32,
+        });
+        routeTube = new THREE.Mesh(tubeGeo, tubeMat);
+        routeTube.castShadow = true;
+        scene.add(routeTube);
+      }
     }
 
     // 3. Rival Lookahead Ghost Path
