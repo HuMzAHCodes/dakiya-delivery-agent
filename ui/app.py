@@ -21,7 +21,16 @@ import streamlit as st
 
 import config
 from experiments.exp_task2_csp import run_task2_csp
-from risk import build_delivery_risk_bn, export_bn_artifacts, render_bn_dag_figure
+from experiments.exp_task3_risk import find_risk_detour_case
+from risk import (
+    benchmark_rejection_vs_exact,
+    build_delivery_risk_bn,
+    build_risk_multiplier_map,
+    exact_query,
+    explaining_away_analysis,
+    export_bn_artifacts,
+    render_bn_dag_figure,
+)
 from game import (
     BASELINE_EVAL_WEIGHTS,
     FEATURE_DESCRIPTIONS,
@@ -860,6 +869,94 @@ def _render_control_tower_tabs(
             st.dataframe(cpt_df, use_container_width=True, hide_index=True)
             st.caption("All CPT conditional rows normalized to 1.000000 (±1e-9).")
 
+        st.divider()
+        st.markdown("#### Live `pgmpy` Exact Inference, Explaining Away & From-Scratch Rejection Sampling")
+        ev_c1, ev_c2, ev_c3, ev_c4, ev_c5 = st.columns([1, 1, 1, 1, 1.3])
+        with ev_c1:
+            ev_weather = st.selectbox("Weather", ["Any", "Clear", "Rain"], index=1, key="ui_bn_ev_weather")
+        with ev_c2:
+            ev_rush = st.selectbox("Rush Hour", ["Any", "OffPeak", "Peak"], index=1, key="ui_bn_ev_rush")
+        with ev_c3:
+            ev_road = st.selectbox("Roadworks", ["Any", "Inactive", "Active"], index=0, key="ui_bn_ev_road")
+        with ev_c4:
+            ev_outage = st.selectbox("Sensor Outage", ["Any", "Ok", "Outage"], index=0, key="ui_bn_ev_outage")
+        with ev_c5:
+            st.write("")
+            st.checkbox(
+                "Risk-Aware Corridor Overlay (3D)",
+                value=bool(st.session_state.get("ui_show_risk_overlay", False)),
+                key="ui_show_risk_overlay",
+                help="Render translucent amber/red P(delay) heatmap tiles and Baseline vs Risk-Aware (λ=1.73) detour in 3D.",
+            )
+
+        live_ev: dict[str, str] = {}
+        if ev_weather != "Any":
+            live_ev["weather"] = ev_weather
+        if ev_rush != "Any":
+            live_ev["rush_hour"] = ev_rush
+        if ev_road != "Any":
+            live_ev["roadworks"] = ev_road
+        if ev_outage != "Any":
+            live_ev["sensor_outage"] = ev_outage
+
+        bn_inf_key = (bn_cache_key, tuple(sorted(live_ev.items())))
+        if st.session_state.get("project_bn_inf_key") != bn_inf_key:
+            exact_delay = exact_query(bn_model, "delay", live_ev)
+            rej_bench = benchmark_rejection_vs_exact(
+                bn_model, "delay", live_ev, sample_counts=(1000, 100000), seed=42
+            )
+            exp_away = explaining_away_analysis(bn_model)
+            p_delay_map, _ = build_risk_multiplier_map(
+                bn_model,
+                active_instance,
+                evidence=live_ev,
+                risk_lambda=project_ext.risk_lambda,
+            )
+            detour_info = find_risk_detour_case(
+                active_instance, project_ext, bn_model, p_delay_map=p_delay_map
+            )
+            st.session_state["project_bn_inf_key"] = bn_inf_key
+            st.session_state["project_bn_inf_cache"] = (
+                exact_delay,
+                rej_bench,
+                exp_away,
+                p_delay_map,
+                detour_info,
+            )
+        else:
+            exact_delay, rej_bench, exp_away, p_delay_map, detour_info = st.session_state[
+                "project_bn_inf_cache"
+            ]
+
+        inf_c1, inf_c2, inf_c3, inf_c4 = st.columns(4)
+        inf_c1.metric("Exact P(delay=Delayed)", f"{exact_delay['Delayed']:.4f}")
+        inf_c2.metric(
+            "Rejection 1k P(Delayed)",
+            f"{rej_bench[0]['approx_probs']['Delayed']:.4f}",
+            delta=f"err {abs(rej_bench[0]['approx_probs']['Delayed'] - exact_delay['Delayed']):.4f}",
+            delta_color="inverse",
+        )
+        inf_c3.metric(
+            "Rejection 100k P(Delayed)",
+            f"{rej_bench[1]['approx_probs']['Delayed']:.4f}",
+            delta=f"err {abs(rej_bench[1]['approx_probs']['Delayed'] - exact_delay['Delayed']):.4f}",
+            delta_color="inverse",
+        )
+        inf_c4.metric(
+            "Explaining Away (Rain | Delay, Roadworks)",
+            f"{exp_away['p_rain_given_delay_and_roadworks']:.4f}",
+            delta=f"{exp_away['delta']:+.4f} vs {exp_away['p_rain_given_delay']:.4f}",
+        )
+
+        if detour_info.get("detour_found"):
+            st.success(
+                f"Risk-Aware Detour Verified (`{detour_info['start']}` → `{detour_info['stop']}`): "
+                f"Baseline A* (λ=0) = `{detour_info['baseline_cost']:.2f}` ({detour_info['baseline_steps']} steps, "
+                f"mean P(delay)={detour_info['baseline_mean_p_delay']:.3f}) vs "
+                f"Risk-Aware A* (λ={project_ext.risk_lambda}) = `{detour_info['risk_aware_cost']:.2f}` "
+                f"({detour_info['risk_aware_steps']} steps, mean P(delay)={detour_info['risk_aware_mean_p_delay']:.3f})."
+            )
+
     with tab_tower:
         st.subheader("Daily Control Tower Loop & C0 vs C1 vs C2 Evaluation (Task 4)")
         st.info(
@@ -1035,6 +1132,45 @@ def main() -> None:
             active_instance.delivery_stops,
         )
 
+    project_risk_overlay: dict[str, Any] | None = None
+    if is_control_tower and project_ext is not None and st.session_state.get("ui_show_risk_overlay", False):
+        bn_overlay = st.session_state.get("project_bn")
+        if bn_overlay is None:
+            bn_overlay = build_delivery_risk_bn(
+                active_instance, project_ext, num_runs=2500, alpha=1.0, seed=42
+            )
+            st.session_state["project_bn"] = bn_overlay
+        ev_overlay: dict[str, str] = {}
+        if st.session_state.get("ui_bn_ev_weather", "Clear") != "Any":
+            ev_overlay["weather"] = str(st.session_state.get("ui_bn_ev_weather", "Clear"))
+        if st.session_state.get("ui_bn_ev_rush", "OffPeak") != "Any":
+            ev_overlay["rush_hour"] = str(st.session_state.get("ui_bn_ev_rush", "OffPeak"))
+        if st.session_state.get("ui_bn_ev_road", "Any") != "Any":
+            ev_overlay["roadworks"] = str(st.session_state["ui_bn_ev_road"])
+        if st.session_state.get("ui_bn_ev_outage", "Any") != "Any":
+            ev_overlay["sensor_outage"] = str(st.session_state["ui_bn_ev_outage"])
+
+        p_delay_ov, _ = build_risk_multiplier_map(
+            bn_overlay,
+            active_instance,
+            evidence=ev_overlay,
+            risk_lambda=project_ext.risk_lambda,
+        )
+        detour_ov = find_risk_detour_case(
+            active_instance, project_ext, bn_overlay, p_delay_map=p_delay_ov
+        )
+        heatmap_cells = [
+            {"row": int(r), "col": int(c), "p_delay": round(float(p_delay_ov[r, c]), 4)}
+            for r in range(active_instance.grid_size)
+            for c in range(active_instance.grid_size)
+            if int(active_instance.grid[r, c]) >= 0 and float(p_delay_ov[r, c]) > 0.25
+        ]
+        project_risk_overlay = {
+            "heatmap_cells": heatmap_cells,
+            "baseline_path": detour_ov.get("baseline_path", []),
+            "risk_aware_path": detour_ov.get("risk_aware_path", []),
+        }
+
     payload = build_scene_payload(
         instance=active_instance,
         algorithm=active_algo,
@@ -1052,6 +1188,7 @@ def main() -> None:
         project_extension=project_ext,
         project_parcels=project_parcel_dicts if is_control_tower else None,
         project_vehicle_routes=slot_vehicle_routes if is_control_tower else None,
+        project_risk_overlay=project_risk_overlay,
     )
 
     render_3d_scene(payload, height=660)

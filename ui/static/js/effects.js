@@ -71,6 +71,72 @@ window.Dakiya3D = window.Dakiya3D || {};
       }
     }
 
+    // 2.5. Project Mode Risk Heatmap Tiles & Baseline vs Risk-Aware Detour Comparison
+    const riskOverlay =
+      payload.project_mode && payload.project_mode.enabled && payload.project_mode.risk_overlay
+        ? payload.project_mode.risk_overlay
+        : null;
+    if (riskOverlay) {
+      const heatCells = Array.isArray(riskOverlay.heatmap_cells) ? riskOverlay.heatmap_cells : [];
+      if (heatCells.length > 0) {
+        const tileGeo = new THREE.PlaneGeometry(0.88, 0.88);
+        const tileMat = new THREE.MeshBasicMaterial({
+          color: 0xffffff,
+          transparent: true,
+          opacity: 0.44,
+          side: THREE.DoubleSide,
+          depthWrite: false,
+        });
+        const heatMesh = new THREE.InstancedMesh(tileGeo, tileMat, heatCells.length);
+        const hDummy = new THREE.Object3D();
+        const hColor = new THREE.Color();
+        heatCells.forEach((cell, idx) => {
+          const pos = ns.gridToWorld(cell.row, cell.col, N, 0.09);
+          hDummy.position.set(pos.x, 0.09, pos.z);
+          hDummy.rotation.set(-Math.PI * 0.5, 0, 0);
+          hDummy.updateMatrix();
+          heatMesh.setMatrixAt(idx, hDummy.matrix);
+          const p = Math.max(0, Math.min(1, Number(cell.p_delay) || 0));
+          // Interpolate amber (#f59e0b) -> crimson red (#ef4444)
+          hColor.setRGB(0.96, Math.max(0.22, 0.68 - 0.46 * p), Math.max(0.08, 0.24 - 0.16 * p));
+          heatMesh.setColorAt(idx, hColor);
+        });
+        heatMesh.instanceMatrix.needsUpdate = true;
+        if (heatMesh.instanceColor) heatMesh.instanceColor.needsUpdate = true;
+        scene.add(heatMesh);
+      }
+
+      const basePath = Array.isArray(riskOverlay.baseline_path) ? riskOverlay.baseline_path : [];
+      if (basePath.length >= 2) {
+        const bPts = basePath.map(([r, c]) => ns.gridToWorld(r, c, N, 0.24));
+        const bGeo = new THREE.BufferGeometry().setFromPoints(bPts);
+        const bMat = new THREE.LineDashedMaterial({
+          color: 0x334155,
+          dashSize: 0.35,
+          gapSize: 0.2,
+        });
+        const bLine = new THREE.Line(bGeo, bMat);
+        bLine.computeLineDistances();
+        scene.add(bLine);
+      }
+
+      const riskPath = Array.isArray(riskOverlay.risk_aware_path) ? riskOverlay.risk_aware_path : [];
+      if (riskPath.length >= 2) {
+        const rPts = riskPath.map(([r, c]) => ns.gridToWorld(r, c, N, 0.34));
+        const rCurve = new THREE.CatmullRomCurve3(rPts, false, "catmullrom", 0.18);
+        const rGeo = new THREE.TubeGeometry(rCurve, Math.min(riskPath.length * 4, 480), 0.12, 10, false);
+        const rMat = new THREE.MeshStandardMaterial({
+          color: 0x06b6d4,
+          emissive: 0x0891b2,
+          emissiveIntensity: 0.55,
+          roughness: 0.28,
+        });
+        const rMesh = new THREE.Mesh(rGeo, rMat);
+        rMesh.castShadow = true;
+        scene.add(rMesh);
+      }
+    }
+
     // 3. Rival Lookahead Ghost Path
     let lookaheadLine = null;
     if (sim.show_rival_lookahead && sim.rival_lookahead && sim.rival_lookahead.length >= 2) {

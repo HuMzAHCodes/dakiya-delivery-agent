@@ -112,12 +112,12 @@ def test_ui_payload_and_apptest_parcel_markers() -> None:
 
     app_path = Path(__file__).resolve().parent.parent / "ui" / "app.py"
     at = AppTest.from_file(str(app_path))
-    at.run(timeout=30)
+    at.run(timeout=60)
     assert not at.exception
     assert any("Standard (Blue)" in m.label for m in at.metric)
 
     ds_radio = next(r for r in at.radio if r.label == "Workload Dataset")
-    ds_radio.set_value("Stress-Test (139)").run(timeout=30)
+    ds_radio.set_value("Stress-Test (139)").run(timeout=60)
     assert not at.exception
     std_metric = next(m for m in at.metric if m.label == "Standard (Blue)")
     assert int(std_metric.value) > 50

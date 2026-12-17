@@ -173,6 +173,7 @@ def build_scene_payload(
     project_extension: ProjectExtension | None = None,
     project_parcels: list[dict[str, Any]] | None = None,
     project_vehicle_routes: list[dict[str, Any]] | None = None,
+    project_risk_overlay: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Serialize the city, twists, search trace, and timeline for Three.js.
 
@@ -336,5 +337,6 @@ def build_scene_payload(
             ],
             "parcels": list(project_parcels) if project_parcels is not None else [],
             "vehicle_routes": list(project_vehicle_routes) if project_vehicle_routes is not None else [],
+            "risk_overlay": dict(project_risk_overlay) if project_risk_overlay is not None else None,
         }
     return payload

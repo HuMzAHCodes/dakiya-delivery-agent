@@ -92,6 +92,21 @@ def _normalize_goals(goals: Cell | Iterable[Cell]) -> tuple[Cell, ...]:
     return tuple((int(r), int(c)) for r, c in goals)
 
 
+def _resolve_risk_multiplier(
+    risk_multiplier: RiskMultiplier | None,
+    risk_map: RiskMultiplier | None,
+    risk_lambda: float,
+) -> RiskMultiplier | None:
+    if risk_multiplier is not None:
+        return risk_multiplier
+    if risk_map is None:
+        return None
+    lam = float(risk_lambda)
+    if callable(risk_map):
+        return lambda r, c: 1.0 + lam * max(0.0, float(risk_map(r, c)))
+    return 1.0 + lam * np.maximum(0.0, np.asarray(risk_map, dtype=float))
+
+
 def plan(
     start: Cell,
     goals: Cell | Iterable[Cell],
@@ -100,6 +115,8 @@ def plan(
     cost_map: np.ndarray | None = None,
     heuristic: str | HeuristicFn = "h_dakiya",
     risk_multiplier: RiskMultiplier | None = None,
+    risk_map: RiskMultiplier | None = None,
+    risk_lambda: float = 1.73,
     max_expansions: int | None = None,
 ) -> SearchResult:
     """Plan an optimal multi-stop path from ``start`` visiting all ``goals`` via OEL A*."""
@@ -107,11 +124,12 @@ def plan(
     norm_start = (int(start[0]), int(start[1]))
     norm_goals = _normalize_goals(goals)
     scoped = replace(base_inst, start=norm_start, delivery_stops=norm_goals)
+    effective_multiplier = _resolve_risk_multiplier(risk_multiplier, risk_map, risk_lambda)
 
-    if risk_multiplier is not None:
+    if effective_multiplier is not None:
         problem: DeliverySearchProblem = _RiskWeightedSearchProblem(
             scoped,
-            risk_multiplier=risk_multiplier,
+            risk_multiplier=effective_multiplier,
             cost_map_override=cost_map,
         )
     else:
@@ -135,6 +153,8 @@ def cost(
     cost_map: np.ndarray | None = None,
     heuristic: str | HeuristicFn = "h_dakiya",
     risk_multiplier: RiskMultiplier | None = None,
+    risk_map: RiskMultiplier | None = None,
+    risk_lambda: float = 1.73,
     cache: MutableMapping[tuple[Cell, Cell], float] | None = None,
 ) -> float:
     """Return exact minimum OEL travel cost between grid cells ``a`` and ``b``."""
@@ -153,6 +173,8 @@ def cost(
         cost_map=cost_map,
         heuristic=heuristic,
         risk_multiplier=risk_multiplier,
+        risk_map=risk_map,
+        risk_lambda=risk_lambda,
     )
     val = float(result.total_cost) if result.success else float("inf")
     if cache is not None:
