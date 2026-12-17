@@ -19,6 +19,7 @@ import pandas as pd
 import streamlit as st
 
 import config
+from experiments.exp_task2_csp import run_task2_csp
 from game import (
     BASELINE_EVAL_WEIGHTS,
     FEATURE_DESCRIPTIONS,
@@ -769,6 +770,38 @@ def _render_control_tower_tabs(
             plan_res = oel_plan(active_instance.start, active_instance.delivery_stops, instance=active_instance)
             c2.metric(f"cost({active_instance.start}, {target_cell})", f"{pair_cost:.1f}")
             c3.metric("Full Multi-Stop plan() Cost", f"{plan_res.total_cost} ({plan_res.path_length} steps)")
+
+        st.divider()
+        st.subheader("Task 2 Benchmark — Daily (35) vs Stress-Test (139) Scalability")
+        bench_dir = Path(config.OUTPUT_DIR) / "project" / "task2"
+        bench_csv = bench_dir / "task2_csp_comparison.csv"
+        bench_png = bench_dir / "task2_csp_comparison.png"
+
+        b_col1, b_col2 = st.columns([2, 1])
+        b_col1.caption(f"Stamped Output Stamp: `{config.STAMP}`")
+        if b_col2.button("Run Live Task 2 Benchmark", key="ui_run_task2_bench_btn", type="primary"):
+            with st.spinner("Running 2×2 Task 2 CSP benchmark (MRV+FC & Min-Conflicts on 35 & 139 parcels)..."):
+                run_task2_csp(instance=active_instance, extension=project_ext, output_dir=bench_dir)
+            st.success("Task 2 benchmark completed and stamped artifacts updated.")
+
+        if bench_csv.exists():
+            bench_df = pd.read_csv(bench_csv, comment="#")
+            st.dataframe(bench_df, use_container_width=True, hide_index=True)
+            if bench_png.exists():
+                st.image(str(bench_png), caption="Task 2 Log-Scale Runtime & Assignments Tried Comparison", use_container_width=True)
+            with st.expander("Algorithmic Trade-off Analysis (MRV+FC vs Min-Conflicts)", expanded=False):
+                st.markdown(
+                    "- **Backtracking (MRV + Forward Checking):** Guarantees completeness on feasible instances "
+                    "by pruning invalid `(vehicle, slot)` pairs early; solves **Daily (35)** cleanly with 0 violations, "
+                    "but hits exponential thrashing under **Stress-Test (139/140 capacity)** coupling.\n"
+                    "- **Min-Conflicts Local Search:** Starts with a full capability-feasible assignment and applies "
+                    "load-aware moves, 2-parcel swaps, and restarts; solves both **35** and **139** parcels with 0 violations."
+                )
+        else:
+            st.info(
+                "No precomputed Task 2 benchmark found yet. Click **Run Live Task 2 Benchmark** "
+                "or run `python experiments/exp_task2_csp.py`."
+            )
 
     with tab_bn:
         st.subheader("Delivery Risk Bayesian Network (Task 3)")
